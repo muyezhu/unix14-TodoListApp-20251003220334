@@ -14,9 +14,12 @@ import 'package:flutter_example/common/globals.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_example/common/home_widget_helper.dart';
 import 'package:flutter_example/common/stub_data.dart';
+import 'package:flutter_example/mixin/app_locale.dart'; // Restored import
+// import 'package:flutter_example/generated/l10n.dart'; // Removed import
 import 'package:flutter_example/helpers/motivational_center.dart';
 import 'package:flutter_example/mixin/app_locale.dart';
 import 'package:flutter_example/mixin/pwa_installer_mixin.dart';
+import 'package:flutter_example/models/todo_category.dart';
 import 'package:flutter_example/models/todo_list_item.dart';
 import 'package:flutter_example/repo/firebase_repo_interactor.dart';
 import 'package:flutter_example/models/user.dart' as MyUser;
@@ -32,8 +35,20 @@ import 'onboarding.dart';
 
 const String kRenameCategoryMenuButtonName = 'rename_category';
 const String kDeleteCategoryMenuButtonName = 'delete_category';
+const String kCategoryOptionsMenuButtonName = 'category_options_menu_button';
 const String kShareCategoryMenuButtonName = 'share_category';
 
+// Top-level helper function for tab text color
+Color _getTabTextColorHelper(TodoCategory category) {
+  // Assuming category.color always has a value due to model default.
+  // If category.color is the default white (0xFFFFFFFF), make tab text white.
+  // Otherwise, use the category color.
+  if (category.color == 0xFFFFFFFF) {
+    return Colors.white; // Text color for white categories is now white
+  } else {
+    return Color(category.color); // Text color is the category color
+  }
+}
 class HomePage extends StatefulWidget {
   const HomePage({
     Key? key,
@@ -52,8 +67,8 @@ class _HomePageState extends State<HomePage>
   late Future<List<TodoListItem>> _loadingData;
 
   TabController? _tabController;
-  List<String> _categories = []; // Will be initialized in didChangeDependencies
-  List<String> _customCategories = [];
+  List<TodoCategory> _categoryTabsList = []; // Updated type
+  List<TodoCategory> _customCategories = []; // Updated type
   Map<String, String> _sharedCategorySlugs = {};
   final Map<String, StreamSubscription<DatabaseEvent>> _sharedListSubscriptions = {};
   bool _incomingSlugHandled = false;
@@ -66,6 +81,8 @@ class _HomePageState extends State<HomePage>
   late TextEditingController _searchController;
   List<TodoListItem> _searchResults = []; // Initialize search results list
   static const String HEADER_PREFIX = "HEADER::";
+
+  Color _currentIndicatorColor = Colors.white; // Default indicator color
 
 
   TodoListItem? _editingTodo; // New state variable for currently edited item
@@ -109,6 +126,8 @@ class _HomePageState extends State<HomePage>
   AdWidget? adWidget;
   late AdListener listener;
 
+  Widget searchIcon = const Icon(Icons.search);
+
   //init ads here
   void initAds() {
     listener = AdListener(
@@ -148,7 +167,10 @@ class _HomePageState extends State<HomePage>
     super.didChangeDependencies();
     // Initialize categories and TabController here because context is available
     // and AppLocale needs it.
-    _initializeTabs();
+    _initializeTabs().then((_) {
+      // Initialize indicator color after tabs are set up
+      // _updateCurrentIndicatorColor(); // Call it once after _tabController is set up
+    });
     // Load ad after build is complete
     _checkIncomingSharedSlug();
     Future.delayed(Duration.zero, () {
@@ -270,49 +292,42 @@ class _HomePageState extends State<HomePage>
     _tabController = null; // Set to null immediately
 
     // Perform async operation
+    // _customCategories will be List<TodoCategory> after EncryptedSharedPreferencesHelper is updated
     _customCategories = await EncryptedSharedPreferencesHelper.loadCategories();
     _sharedCategorySlugs = await EncryptedSharedPreferencesHelper.loadSharedSlugs();
 
     // This part should be synchronous and use the updated context from didChangeDependencies
-    List<String> newCategories = [
-      AppLocale.all.getString(context), // This uses the potentially new context
+    List<TodoCategory> newCategoryTabsList = [ // Updated type
+      TodoCategory(name: AppLocale.all.getString(context), color: 0xFFFFFFFF), // Reverted
       ..._customCategories
     ];
 
     // Ensure previousIndex is valid for the new categories length
-    // The TabController length will be newCategories.length + 1 (for the '+' tab)
-    // So, valid indices for actual categories are 0 to newCategories.length - 1
-    // and the '+' tab will be at index newCategories.length.
-    if (previousIndex >= newCategories.length + 1) {
+    // The TabController length will be newCategoryTabsList.length + 1 (for the '+' tab)
+    // So, valid indices for actual categories are 0 to newCategoryTabsList.length - 1
+    // and the '+' tab will be at index newCategoryTabsList.length.
+    if (previousIndex >= newCategoryTabsList.length + 1) {
       previousIndex = 0; // Default to first tab if out of bounds
     }
 
-    // If previous index was the '+' tab (which is at newCategories.length after new list is formed)
+    // If previous index was the '+' tab (which is at newCategoryTabsList.length after new list is formed)
     // or if it points to an index that would be the '+' tab in the new setup.
-    // For example, if newCategories is empty, previousIndex could be 0, which is the '+' tab.
-    // If newCategories has 1 item, prevInd 1 is '+'. If 2 items, prevInd 2 is '+'.
-    if (previousIndex == newCategories.length) {
-      // If the previous tab was the '+' icon, default to the first actual category.
-      // If there are no actual categories, it will correctly be 0 (which will be the '+' tab).
+    if (previousIndex == newCategoryTabsList.length) {
       previousIndex = 0;
     }
-    // A simpler check: if previousIndex would now point to the '+' tab or beyond, reset to 0.
-    // The maximum valid index for an *actual category tab* is `newCategories.length - 1`.
-    // If `newCategories` is empty, this results in -1, so `previousIndex` should be 0.
-    // The `TabController` will have `newCategories.length + 1` tabs.
-    // `initialIndex` must be between 0 and `newCategories.length`.
+
     if (previousIndex >
-        newCategories.length) { // If it's beyond the '+' tab index
+        newCategoryTabsList.length) { // If it's beyond the '+' tab index
       previousIndex = 0;
     }
-    // If newCategories is empty, previousIndex must be 0 (the '+' tab).
-    if (newCategories.isEmpty) {
+
+    if (newCategoryTabsList.isEmpty) { // Should not happen due to "All" category, but good for safety
       previousIndex = 0;
     }
 
 
     TabController newTabController = TabController(
-      length: newCategories.length + 1, // +1 for the '+' tab
+      length: newCategoryTabsList.length + 1, // +1 for the '+' tab
       vsync: this,
       initialIndex: previousIndex,
     );
@@ -320,10 +335,14 @@ class _HomePageState extends State<HomePage>
 
     if (mounted) { // Check if the widget is still in the tree
       setState(() {
-        _categories = newCategories;
+        _categoryTabsList = newCategoryTabsList;
         _tabController = newTabController;
+        // Update indicator color after new controller is set
+        // _updateCurrentIndicatorColor(); // This will be called by the listener after index change
       });
       _startSharedListeners();
+      // Call explicitly after setState if the index might not have changed but list did (e.g. category rename)
+      _updateCurrentIndicatorColor();
     } else {
       // If not mounted, dispose the newly created controller to avoid leaks
       newTabController.dispose();
@@ -389,7 +408,7 @@ class _HomePageState extends State<HomePage>
 
     // Check if the controller is still valid (not disposed)
     // and if the index is for the "+" button
-    if (_tabController!.index == _categories.length) {
+    if (_tabController!.index == _categoryTabsList.length) {
       final previousIndex = _tabController!.previousIndex;
 
       // It's crucial to ensure that the tab index is changed *before* showing the dialog,
@@ -397,19 +416,41 @@ class _HomePageState extends State<HomePage>
       // However, changing it immediately might cause a flicker if the dialog is cancelled.
       // The postFrameCallback helps schedule the dialog prompt after the current build cycle.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        // Check if the tab controller is still at the "+" tab before prompting
-        // This can prevent issues if multiple taps occur quickly or state changes rapidly
-        if (_tabController!.index == _categories.length) {
+        if (mounted && _tabController != null && _tabController!.index == _categoryTabsList.length) {
           _isPromptingForCategory = true;
-          _promptForNewCategory(selectedIndexToRestore: previousIndex);
+          _promptForNewCategory(selectedIndexToRestore: previousIndex).whenComplete(() {
+             if (mounted) { // Reset flag and update indicator after dialog closes
+                _isPromptingForCategory = false;
+                _updateCurrentIndicatorColor();
+             }
+          });
         }
       });
     } else {
+       _updateCurrentIndicatorColor(); // Update for regular tab changes
       if (_tabController!.indexIsChanging) {
-        setState(() {
-          // Handle regular tab changes, e.g., save the index
-        });
+        // setState is called by _updateCurrentIndicatorColor if needed
       }
+    }
+  }
+
+  void _updateCurrentIndicatorColor() {
+    if (!mounted || _tabController == null) return;
+
+    Color newColor;
+    if (_tabController!.index < _categoryTabsList.length) {
+      final selectedCategory = _categoryTabsList[_tabController!.index];
+      // As per requirement: "if white, then white it is" for indicator.
+      newColor = Color(selectedCategory.color);
+    } else {
+      // "+" tab or out of bounds
+      newColor = Theme.of(context).indicatorColor; // Default for "+" tab
+    }
+
+    if (_currentIndicatorColor != newColor) {
+      setState(() {
+        _currentIndicatorColor = newColor;
+      });
     }
   }
 
@@ -429,6 +470,9 @@ class _HomePageState extends State<HomePage>
     super.dispose();
   }
 
+  // late String randomKey;
+  Map<int, String> randomKeysMap = {};
+
   @override
   void initState() {
     super.initState();
@@ -444,8 +488,10 @@ class _HomePageState extends State<HomePage>
     if (isInstallable()) {
       showInstallPrompt();
     }
-    // _initializeTabs will be called from didChangeDependencies
+    // _initializeTabs will be called from didChangeDependencies, which then calls _updateCurrentIndicatorColor
     ServicesBinding.instance.keyboard.addHandler(_onKey);
+    int categoryIndex = getCategoryIndex();
+    randomKeysMap.putIfAbsent(categoryIndex, _loadRandomMotivational);
   }
 
   void _setEditingTodo(TodoListItem? todo) {
@@ -461,20 +507,28 @@ class _HomePageState extends State<HomePage>
     });
   }
 
-  bool _isCurrentCategoryCustom() {
-    if (_tabController == null || _categories.isEmpty) {
-      return false;
+  int getCategoryIndex() {
+    if (_tabController == null || _categoryTabsList.isEmpty) {
+      return -1;
     }
-    // Ensure index is valid for _categories before accessing.
+    // Ensure index is valid for _categoryTabsList before accessing.
     // _tabController.index can be out of bounds if tabs are being re-initialized,
-    // or if it points to the "+" button which is not a category in _categories list.
+    // or if it points to the "+" button which is not a category in _categoryTabsList list.
     if (_tabController!.index < 0 ||
-        _tabController!.index >= _categories.length) {
+        _tabController!.index >= _categoryTabsList.length) {
+      return -1;
+    }
+    return _tabController!.index;
+  }
+
+  bool _isCurrentCategoryCustom() {
+    int categoryIndex = getCategoryIndex();
+    if (categoryIndex < 0) { // Should not happen if "All" exists
       return false;
     }
     // Check if the selected category is NOT the "All" category.
-    return _categories[_tabController!.index] !=
-        AppLocale.all.getString(context);
+    // "All" category is always at index 0 of _categoryTabsList
+    return _tabController!.index != 0;
   }
 
   bool _onKey(KeyEvent event) {
@@ -500,6 +554,9 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
+    int categoryIndex = getCategoryIndex();
+    randomKeysMap.putIfAbsent(categoryIndex, _loadRandomMotivational);
+
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -537,27 +594,48 @@ class _HomePageState extends State<HomePage>
               controller: _tabController,
               isScrollable: true,
               tabAlignment: TabAlignment.start,
+              indicatorColor: _currentIndicatorColor,
+              indicatorWeight: 4.0, // Added indicatorWeight
               tabs: [
-                ..._categories
-                    .map((String name) =>
-                    Tab(
-                      child: _buildTabLabel(name),
-                    )
+                // todo delete after merge??
+                // ..._categories
+                //     .map((String name) =>
+                //     Tab(
+                //       child: _buildTabLabel(name),
+                //     )
+                ..._categoryTabsList
+                    .asMap().entries // Use asMap to get index for comparison
+                    .map((entry) {
+                      int idx = entry.key;
+                      TodoCategory category = entry.value;
+                      String tabText = category.name.substring(0, min(category.name.length, MAX_CHARS_IN_TAB_BAR)) +
+                                     (category.name.length > MAX_CHARS_IN_TAB_BAR ? "..." : "");
+                      final bool isSelected = (_tabController != null && _tabController?.index == idx);
+                      return Tab(
+                        child: Text(
+                          tabText,
+                          style: TextStyle(
+                            color: _getTabTextColorHelper(category),
+                            fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, // Added fontWeight
+                          ),
+                        ),
+                      );
+                    }
                 )
                     .toList(),
                 Tab(
                     icon: Tooltip(
-                        message: AppLocale.addCategoryTooltip.getString(
-                            context),
+                        message: AppLocale.addCategoryTooltip.getString(context),
                         child: const Icon(Icons.add))),
               ],
             ),
           ),
         ),
-        leading: _isSearching ? null : IconButton(
-          icon: const Icon(Icons.shuffle,),
-          onPressed: _showRandomTask, // Call renamed method
-          tooltip: AppLocale.randomTaskMenuButton.getString(context),
+        leading: _isSearching ? searchIcon : IconButton(
+          icon: const Icon(Icons.shuffle),
+          onPressed: _showRandomTask,
+          tooltip: AppLocale.randomTaskMenuButton.getString(context), // Reverted
+          padding: const EdgeInsets.all(0),
         ),
         actions: _isSearching
             ? [
@@ -574,25 +652,24 @@ class _HomePageState extends State<HomePage>
               // Potentially call _performSearch("") if you want to reset the list
             },
           ),
-        ]
-            : _buildDefaultAppBarActions(context),
+        ] : _buildDefaultAppBarActions(context),
       ),
       body: Column(
         children: [
           Expanded(
-            child: _tabController == null || _categories.isEmpty
+            child: _tabController == null || _categoryTabsList.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : TabBarView(
               controller: _tabController,
               children: List<Widget>.generate(
                   _tabController?.length ?? 0, // Ensure controller is not null
                       (index) {
-                    if (_tabController == null || index >= _categories.length) {
+                    if (_tabController == null || index >= _categoryTabsList.length) {
                       // This is for the "+" tab, or if controller is null initially
                       return Container(); // Empty view for the action tab
                     }
                     // Actual category view
-                    final currentCategoryNameForTab = _categories[index]; // Renamed for clarity
+                    final currentCategoryForTab = _categoryTabsList[index];
 
                     return FutureBuilder<List<TodoListItem>>(
                       future: _loadingData,
@@ -611,8 +688,8 @@ class _HomePageState extends State<HomePage>
 
                           // Determine items to display based on search state and query
                           List<TodoListItem> itemsToDisplayOrSearchIn;
-                          if (currentCategoryNameForTab ==
-                              AppLocale.all.getString(context)) {
+                          if (currentCategoryForTab.name ==
+                              AppLocale.all.getString(context)) { // Reverted
                             itemsToDisplayOrSearchIn = allLoadedItems.reversed
                                 .where((item) => !item.isArchived)
                                 .toList();
@@ -620,7 +697,7 @@ class _HomePageState extends State<HomePage>
                             itemsToDisplayOrSearchIn = allLoadedItems.reversed
                                 .where((item) =>
                             !item.isArchived &&
-                                item.category == currentCategoryNameForTab)
+                                item.category == currentCategoryForTab.name)
                                 .toList();
                           }
 
@@ -634,7 +711,7 @@ class _HomePageState extends State<HomePage>
                                   child: Padding(
                                     padding: const EdgeInsets.all(16.0),
                                     child: Text(
-                                      MotivationalCenter.getRandom(context),
+                                      (randomKeysMap[categoryIndex])?.getString(context) ?? _loadRandomMotivational(), // Reverted (assuming _loadRandomMotivational returns a key)
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(fontSize: 18,
                                           color: Colors.grey,
@@ -646,8 +723,7 @@ class _HomePageState extends State<HomePage>
                                 String taskCountString;
                                 if (itemsToDisplayOrSearchIn.length == 1) {
                                   taskCountString =
-                                      AppLocale.tasksCountSingular.getString(
-                                          context);
+                                      AppLocale.tasksCountSingular.getString(context);
                                 } else {
                                   taskCountString =
                                       AppLocale.tasksCount.getString(context)
@@ -673,11 +749,25 @@ class _HomePageState extends State<HomePage>
                                         thickness: 6,
                                         thumbVisibility: true,
                                         child: ListView.builder(
-                                          controller: _scrollController,
-                                          itemCount: itemsToDisplayOrSearchIn.length,
-                                          itemBuilder: (context, itemIndex) =>
-                                              getListTile(
-                                                  itemsToDisplayOrSearchIn[itemIndex]),
+                                            controller: _scrollController,
+                                          itemCount: itemsToDisplayOrSearchIn
+                                              .length + 1,
+                                          itemBuilder: (context, index) {
+                                            if(index == 0) {
+                                              return Padding(
+                                                  padding: const EdgeInsets.symmetric(
+                                                      vertical: 8.0, horizontal: 16.0),
+                                                  child: Text(taskCountString,
+                                                      textAlign: TextAlign.center,
+                                                      style: const TextStyle(fontSize: 13.0,
+                                                          color: Colors.blueGrey,
+                                                          fontWeight: FontWeight.w500)),
+                                                );
+                                            }
+                                            int itemIndex = index - 1;
+                                            return getListTile(
+                                                  itemsToDisplayOrSearchIn[itemIndex]);
+                                          }
                                         ),
                                       ),
                                     ),
@@ -703,29 +793,23 @@ class _HomePageState extends State<HomePage>
                               );
                             } else { // Query is not empty, and results are found
                               String taskCountString;
-                              if (_searchResults.length == 1) {
+                            int validSearchResultsCount = _searchResults.where((TodoListItem item) => !item.text.startsWith(HEADER_PREFIX)).length;
+                            if (validSearchResultsCount == 1) {
                                 taskCountString =
-                                    AppLocale.tasksCountSingular.getString(
-                                        context);
+                                  AppLocale.tasksCountSingular.getString(context);
                               } else {
                                 taskCountString =
-                                    AppLocale.tasksFoundCount.getString(context)
-                                        .replaceAll('{count}', _searchResults
-                                        .where((TodoListItem item) =>
-                                    item.text.startsWith(HEADER_PREFIX) ==
-                                        false)
-                                        .length
-                                        .toString());
+                                  AppLocale.tasksFoundCount.getString(context).replaceAll('{count}', validSearchResultsCount.toString()); // Reverted
                               }
                               listContent = Scrollbar(
-                                controller: _scrollController,
-                                radius: const Radius.circular(8),
-                                thickness: 6,
-                                thumbVisibility: true,
-                                child: ListView.builder(
                                   controller: _scrollController,
-                                  itemCount: _searchResults.length + 1,
-                                  itemBuilder: (context, index) {
+                                  radius: const Radius.circular(8),
+                                  thickness: 6,
+                                  thumbVisibility: true,
+                                  child:ListView.builder(
+                                itemCount: _searchResults.length + 1,
+                                    controller: _scrollController,
+                                itemBuilder: (context, index) {
                                   if (index == 0) {
                                     return Center(
                                       child: Padding(
@@ -746,29 +830,51 @@ class _HomePageState extends State<HomePage>
                                     String rawHeaderText = item.text.substring(
                                         HEADER_PREFIX.length);
                                     String displayHeaderText;
-                                    if (rawHeaderText.startsWith(
-                                        AppLocale.resultsInCategory + "::")) {
-                                      String catName = rawHeaderText.substring(
-                                          (AppLocale.resultsInCategory + "::")
-                                              .length);
-                                      displayHeaderText =
-                                          AppLocale.resultsInCategory.getString(
-                                              context).replaceAll(
-                                              '{categoryName}', catName);
-                                    } else {
-                                      // Fallback for safety or if other header types were introduced in the future.
-                                      // Given current _performSearch logic (after removing specific uncategorized header),
-                                      // this branch should ideally not be hit for distinct headers other than 'resultsInCategory'.
-                                      displayHeaderText =
-                                          rawHeaderText.replaceAll("::", " ");
+                                    String resultsInCategoryKey = AppLocale.resultsInCategory.getString(context);
+                                    String resultsInAllCategoryKey = AppLocale.resultsInAllCategory.getString(context);
+
+                                    if (rawHeaderText.contains("::")) {
+                                      var parts = rawHeaderText.split("::");
+                                      // This complex logic for resultsInCategoryKey needs to be reverted carefully
+                                      // For now, using a simplified placeholder reversion.
+                                      if (parts.length == 2 && parts[0] == resultsInCategoryKey.split(":{")[0] ) {
+                                        displayHeaderText = resultsInCategoryKey.replaceAll('{categoryName}', parts[1]);
+                                      } else {
+                                        displayHeaderText = rawHeaderText.replaceAll("::", " ");
+                                      }
+                                    } else if (rawHeaderText == resultsInAllCategoryKey) {
+                                      displayHeaderText = resultsInAllCategoryKey;
                                     }
-                                    return Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 16.0, vertical: 8.0),
-                                      child: Text(displayHeaderText,
-                                          style: const TextStyle(fontSize: 16,
-                                              fontWeight: FontWeight.bold,
-                                              color: Colors.blueGrey)),
+                                    else {
+                                      displayHeaderText = rawHeaderText.replaceAll("::", " ");
+                                    }
+                                    return GestureDetector(
+                                      onTap: () {
+                                        _toggleSearchUI();
+
+                                        final categoryIndex = _categoryTabsList.indexWhere(
+                                                (cat) => cat.name == item.category);
+                                        print("clicked on index $categoryIndex");
+                                        if (categoryIndex != -1) {
+                                          _tabController?.animateTo(categoryIndex);
+                                        }
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16.0, vertical: 8.0),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.max,
+                                          mainAxisAlignment: MainAxisAlignment.start,
+                                          crossAxisAlignment: CrossAxisAlignment.center,
+                                          children: [
+                                            Text(displayHeaderText,
+                                                style: const TextStyle(fontSize: 16,
+                                                    fontWeight: FontWeight.bold,
+                                                    color: Colors.blueGrey)),
+                                            Icon(Icons.arrow_forward_ios_rounded, size: 16)
+                                          ],
+                                        ),
+                                      ),
                                     );
                                   }
                                   return getListTile(item);
@@ -776,14 +882,14 @@ class _HomePageState extends State<HomePage>
                               ));
                             }
                           } else { // Not searching: Normal category view logic
-                            if (currentCategoryNameForTab ==
-                                AppLocale.all.getString(context) &&
+                            if (currentCategoryForTab.name ==
+                              AppLocale.all.getString(context) &&
                                 itemsToDisplayOrSearchIn.isEmpty) {
                               listContent = Center(
                                 child: Padding(
                                   padding: const EdgeInsets.all(16.0),
                                   child: Text(
-                                    MotivationalCenter.getRandom(context),
+                                  (randomKeysMap[categoryIndex])?.getString(context) ?? _loadRandomMotivational(), // Reverted
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(fontSize: 18,
                                         color: Colors.grey,
@@ -792,11 +898,13 @@ class _HomePageState extends State<HomePage>
                                 ),
                               );
                             } else if (itemsToDisplayOrSearchIn.isNotEmpty) {
+                              bool canArchiveTasks = itemsToDisplayOrSearchIn.where((TodoListItem item) {
+                                return item.isChecked && !item.isArchived;
+                              }).isNotEmpty;
                               String taskCountString;
-                              if (itemsToDisplayOrSearchIn.length == 1) { //
+                            if (itemsToDisplayOrSearchIn.length == 1) {
                                 taskCountString =
-                                    AppLocale.tasksCountSingular.getString(
-                                        context);
+                                  AppLocale.tasksCountSingular.getString(context);
                               } else {
                                 taskCountString =
                                     AppLocale.tasksCount.getString(context)
@@ -804,7 +912,6 @@ class _HomePageState extends State<HomePage>
                                         itemsToDisplayOrSearchIn.length
                                             .toString());
                               }
-                              //
                               listContent = Column(
                                 children: [
                                   Padding(
@@ -818,16 +925,60 @@ class _HomePageState extends State<HomePage>
                                   ),
                                   Expanded(
                                     child: Scrollbar(
-                                      controller: _scrollController,
-                                      radius: const Radius.circular(8),
-                                      thickness: 6,
-                                      thumbVisibility: true,
-                                      child: ListView.builder(
-                                        controller: _scrollController,
-                                        itemCount: itemsToDisplayOrSearchIn.length,
-                                        itemBuilder: (context, itemIndex) =>
-                                            getListTile(
-                                                itemsToDisplayOrSearchIn[itemIndex]),
+                        controller: _scrollController,
+                        radius: const Radius.circular(8),
+                        thickness: 6,
+                        thumbVisibility: true,
+                        child: ListView.builder(
+                        controller: _scrollController,
+                                        itemCount: itemsToDisplayOrSearchIn
+                                            .length + 1,
+                                        itemBuilder: (context, index) {
+                                          if(index == 0) {
+                                            return Padding(
+                                              padding: const EdgeInsets.symmetric(
+                                                  vertical: 8.0, horizontal: 16.0),
+                                                  child: Stack(
+                                                    children: [
+                                                      Center(
+                                                        child: Text(taskCountString,
+                                                            textAlign:
+                                                                TextAlign.center,
+                                                            style: const TextStyle(
+                                                                fontSize: 13.0,
+                                                                color:
+                                                                    Colors.blueGrey,
+                                                                fontWeight:
+                                                                    FontWeight.w500)),
+                                                      ),
+                                                      if(canArchiveTasks)
+                                                      Align(
+                                                        alignment: currentLocaleStr == "he"
+                                                            ? Alignment.topRight
+                                                            : Alignment.topLeft,
+                                                        child: GestureDetector(
+                                                          onTap: _clearCheckedTodosInCurrentCategory,
+                                                          child: Text(
+                                                              AppLocale.clearArchivedTodos.getString(context),
+                                                              textAlign:
+                                                                  TextAlign.center,
+                                                              style: const TextStyle(
+                                                                  fontSize: 11.0,
+                                                                    decoration: TextDecoration.underline,
+                                                                  color:
+                                                                      Colors.blueGrey,
+                                                                  fontWeight:
+                                                                      FontWeight.w500)),
+                                                        ),
+                                                      )
+                                                    ],
+                                                  ),
+                                                );
+                                          }
+                                          int itemIndex = index - 1;
+                                          return getListTile(
+                                              itemsToDisplayOrSearchIn[itemIndex]);
+                                        }
                                       ),
                                     ),
                                   ),
@@ -838,7 +989,7 @@ class _HomePageState extends State<HomePage>
                                 child: Padding(
                                   padding: const EdgeInsets.all(16.0),
                                   child: Text(
-                                    MotivationalCenter.getRandom(context),
+                                  (randomKeysMap[categoryIndex])?.getString(context) ?? _loadRandomMotivational(), // Reverted
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(fontSize: 18,
                                         color: Colors.grey,
@@ -848,7 +999,10 @@ class _HomePageState extends State<HomePage>
                               ); // Empty list view for non-"All" categories that are empty
                             }
                           }
-                          return Scrollbar(child: listContent);
+                          return Scrollbar(
+                              controller: _scrollController,
+                              child: listContent,
+                          );
                         }
                       },
                     );
@@ -894,25 +1048,48 @@ class _HomePageState extends State<HomePage>
     );
   }
 
+  void _clearCheckedTodosInCurrentCategory() {
+    String? currentCategoryName;
+    if (_tabController != null && _tabController!.index < _categoryTabsList.length) {
+      final selectedCategory = _categoryTabsList[_tabController!.index];
+      if (selectedCategory.name != AppLocale.all.getString(context)) {
+        currentCategoryName = selectedCategory.name;
+      }
+    }
+
+    int archivedCount = 0;
+    setState(() {
+      for (var item in items) {
+        if (item.isChecked && !item.isArchived) {
+          if (currentCategoryName == null || item.category == currentCategoryName) {
+            item.isArchived = true;
+            archivedCount++;
+          }
+        }
+      }
+      _updateList();
+    });
+    if (archivedCount > 0) {
+      final msg = (archivedCount > 1 ? AppLocale.archivedAllPossibleTodosPlural : AppLocale.archivedAllPossibleTodos)
+          .getString(context)
+          .replaceAll('\'{count}\'', archivedCount.toString());
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
   void _onAddItem() {
     if (inputText.isNotEmpty) {
-      String? currentCategory;
-      if (_tabController != null && _categories.isNotEmpty) {
-        final selectedCategoryName = _categories[_tabController!.index];
-        if (selectedCategoryName != AppLocale.all.getString(context)) {
-          currentCategory = selectedCategoryName;
+      String? currentCategoryName;
+      if (_tabController != null && _tabController!.index < _categoryTabsList.length) {
+        final selectedCategory = _categoryTabsList[_tabController!.index];
+      if (selectedCategory.name != AppLocale.all.getString(context)) { // Reverted
+          currentCategoryName = selectedCategory.name;
         }
       }
 
       setState(() {
-        items.add(TodoListItem(inputText.trim(), category: currentCategory));
-        _updateList(); // This should persist the full 'items' list
-
-        // Reload data to reflect in FutureBuilder, or manage state more granularly
-        // For simplicity, we can rely on setState and FutureBuilder re-running.
-        // If _loadingData is not re-fetched, new items might not show until next full load.
-        // A better approach might be to update the snapshot data directly or re-fetch.
-        // For now, we assume _updateList and subsequent setState will refresh UI.
+        items.add(TodoListItem(inputText.trim(), category: currentCategoryName));
+      _updateList();
 
         inputText = "";
         todoInputField.clear();
@@ -921,11 +1098,10 @@ class _HomePageState extends State<HomePage>
     } else {
       DialogHelper.showAlertDialog(
           context,
-          AppLocale.emptyTodoDialogTitle.getString(context),
-          AppLocale.emptyTodoDialogMessage.getString(context),
+        AppLocale.emptyTodoDialogTitle.getString(context), // Reverted
+        AppLocale.emptyTodoDialogMessage.getString(context), // Reverted
               () {
-            // Ok
-            Navigator.of(context).pop(); // dismiss dialog
+          Navigator.of(context).pop();
           }, null);
     }
   }
@@ -991,6 +1167,7 @@ class _HomePageState extends State<HomePage>
             // Display the archived todos using your preferred UI, e.g., a dialog, a new page, etc.
             final List<TodoListItem> archivedTodos =
             items.where((item) => item.isArchived).toList();
+            // final dialogAppLocale = AppLocale.of(context); // No longer needed if using getString directly
 
             return AlertDialog(
               title: Text(AppLocale.archivedTodos.getString(context)),
@@ -1053,25 +1230,21 @@ class _HomePageState extends State<HomePage>
                                     onPressed: () {
                                       DialogHelper.showAlertDialog(
                                           context,
-                                          AppLocale.doUwant2Delete.getString(
-                                              context),
-                                          AppLocale.thisCantBeUndone.getString(
-                                              context), () {
+                                          AppLocale.doUwant2Delete.getString(context),
+                                          AppLocale.thisCantBeUndone.getString(context), () {
                                         // dismiss dialog
                                         setState(() {
                                           items.remove(todo);
                                           // itemOnEditIndex = -1; // Removed
                                           if (_editingTodo == todo) {
-                                            _setEditingTodo(
-                                                null); // Clear editing state if deleted item was being edited
+                                            _setEditingTodo(null);
                                           }
                                           _updateList();
                                         });
                                         Navigator.of(context).pop();
                                       }, () {
                                         // Cancel
-                                        Navigator.of(context)
-                                            .pop(); // dismiss dialog
+                                        Navigator.of(context).pop();
                                       });
                                     },
                                     child: const Icon(
@@ -1092,7 +1265,7 @@ class _HomePageState extends State<HomePage>
               actions: [
                 TextButton(
                   onPressed: () {
-                    Navigator.of(context).pop(); // Close the dialog
+                    Navigator.of(context).pop();
                     setState(() {});
                   },
                   child: Text(AppLocale.close.getString(context)),
@@ -1311,13 +1484,77 @@ class _HomePageState extends State<HomePage>
                   : TextDecoration.none,
             ),
           ),
-          subtitle: Text(
-            getFormattedDate(currentTodo.dateTime.toString(), context),
-            style: TextStyle(
-              decoration: currentTodo.isChecked
-                  ? TextDecoration.lineThrough
-                  : TextDecoration.none,
-            ),
+          subtitle: Builder( // Use Builder to ensure context is available for AppLocale
+            builder: (context) {
+              List<Widget> subtitleChildren = [
+                Text(
+                  getFormattedDate(currentTodo.dateTime.toString(), context),
+                  style: TextStyle(
+                    decoration: currentTodo.isChecked
+                        ? TextDecoration.lineThrough
+                        : TextDecoration.none,
+                  ),
+                ),
+              ];
+
+              bool isAllTab = _tabController != null &&
+                              _categoryTabsList.isNotEmpty &&
+                              _tabController!.index < _categoryTabsList.length && // Check index bounds
+                              _categoryTabsList[_tabController!.index].name == AppLocale.all.getString(context); // Reverted
+
+              if ((isAllTab /*|| (_isSearching && _searchQuery.isNotEmpty)*/) && currentTodo.category != null) {
+                TodoCategory? itemCategory = _customCategories.firstWhere( // Corrected type
+                  (TodoCategory cat) => cat.name == currentTodo.category,
+                  orElse: () => _categoryTabsList.firstWhere(
+                                (TodoCategory cat) => cat.name == currentTodo.category,
+                                orElse: () => TodoCategory(name: currentTodo.category!, color: 0xFF000000),
+                              ),
+                );
+
+                if (itemCategory != null) {
+                  Color chipColor = itemCategory.color == 0xFFFFFFFF
+                                   ? (Colors.grey[300] ?? Colors.grey)
+                                   : Color(itemCategory.color);
+                  // Determine text color based on chip background color brightness
+                  // This is a simple heuristic, might need refinement for more complex color palettes
+                  bool isDark = chipColor.computeLuminance() < 0.5;
+                  Color textColor = isDark ? Colors.white : Colors.black;
+
+                  subtitleChildren.add(const SizedBox(width: 8)); // Spacing
+                  subtitleChildren.add(
+                    GestureDetector(
+                      onTap: () {
+                        final categoryIndex = _categoryTabsList.indexWhere(
+                            (cat) => cat.name == currentTodo.category);
+                        if (categoryIndex != -1) {
+                          _tabController?.animateTo(categoryIndex);
+                        }
+                      },
+                      child: Chip(
+                        label: Text(
+                          currentTodo.category!,
+                          style: TextStyle(fontSize: 10, color: textColor),
+                        ),
+                        backgroundColor: chipColor,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        labelPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        elevation: 3.0, // Changed
+                        shape: RoundedRectangleBorder( // Added
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                    ),
+                  );
+                }
+              }
+              // Ensure the Row uses CrossAxisAlignment.center for vertical alignment
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: subtitleChildren,
+              );
+            }
           ),
           trailing: null,
         ),
@@ -1372,15 +1609,14 @@ class _HomePageState extends State<HomePage>
         Navigator.of(context).pop();
       });
     }, () {
-      // Cancel
-      Navigator.of(context).pop(); // dismiss dialog
+      Navigator.of(context).pop();
     });
   }
 
   void _showRandomTask() {
-    String currentCategoryName = AppLocale.all.getString(context); // Default to "All"
-    if (_tabController != null && _tabController!.index < _categories.length) {
-      currentCategoryName = _categories[_tabController!.index];
+    String currentCategoryName = AppLocale.all.getString(context);
+    if (_tabController != null && _tabController!.index < _categoryTabsList.length) {
+      currentCategoryName = _categoryTabsList[_tabController!.index].name;
     }
 
     List<TodoListItem> possibleTasks = items
@@ -1423,117 +1659,142 @@ class _HomePageState extends State<HomePage>
     }
   }
 
-  Future<String?> _promptForNewCategory({int? selectedIndexToRestore}) async {
-    final TextEditingController categoryController = TextEditingController();
-    final formKey = GlobalKey<FormState>();
-    String? newCategoryName; // To store the name of the category if added
+  Future<TodoCategory?> _promptForNewCategory({int? selectedIndexToRestore}) async {
+    TodoCategory? newCategoryFromDialog;
 
-    // Set _isPromptingForCategory at the beginning
-    // It's important _isPromptingForCategory is true during the dialog display
-    // setState(() { // Not strictly necessary to call setState just for this flag if no UI depends on it immediately
-    //   _isPromptingForCategory = true;
-    // });
+    // Local state for the dialog itself
+    Color selectedColorForNewCategory = const Color(0xFFFFFFFF); // Default to white
+    // bool isExpanded = false; // REMOVED
+    TextEditingController nameController = TextEditingController();
+    GlobalKey<FormState> formKey = GlobalKey<FormState>();
 
-    try {
-      // The dialog's result will be the new category name or null
-      newCategoryName = await showDialog<String>(
-        context: context,
-        barrierDismissible: false,
-        builder: (BuildContext dialogContext) {
-          return AlertDialog(
-            title: Text(AppLocale.addCategoryDialogTitle.getString(dialogContext)),
-            content: SingleChildScrollView(
-              child: Form(
-                key: formKey,
-                child: ListBody(
-                  children: <Widget>[
-                    TextFormField(
-                      controller: categoryController,
-                      cursorColor: Theme.of(context).colorScheme.primary,
-                      decoration: InputDecoration(
-                        hintText: AppLocale.categoryNameHintText.getString(dialogContext),
-                        focusedBorder: UnderlineInputBorder(
-                          borderSide: BorderSide(color: Theme.of(context).colorScheme.primary),
-                        ),
+    randomKeysMap.clear();
+
+    newCategoryFromDialog = await showDialog<TodoCategory>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setStateDialog) {
+            return AlertDialog(
+              title: Text(AppLocale.addCategoryDialogTitle.getString(dialogContext)),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column( // This Column's children are now the new Row
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          InkWell(
+                            onTap: () async {
+                              final int? pickedColorValue = await _selectCategoryColor(
+                                dialogContext,
+                                TodoCategory(name: "", color: selectedColorForNewCategory.value),
+                              );
+                              if (pickedColorValue != null) {
+                                setStateDialog(() {
+                                  selectedColorForNewCategory = Color(pickedColorValue);
+                                });
+                              }
+                            },
+                            child: Tooltip(
+                              message: AppLocale.selectColorTooltip.getString(dialogContext),
+                              child: CircleAvatar(
+                                radius: 18,
+                                backgroundColor: Theme.of(dialogContext).dividerColor,
+                                child: CircleAvatar(
+                                  radius: 16,
+                                  backgroundColor: selectedColorForNewCategory,
+                                ),
+                              ),
+                            )
+                          ),
+                          const SizedBox(width: 12), // Increased spacing
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameController,
+                              decoration: InputDecoration(
+                                hintText: AppLocale.categoryNameHintText.getString(dialogContext),
+                              ),
+                              validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return AppLocale.categoryNameEmptyError.getString(dialogContext);
+                                }
+                                if (_customCategories.any((TodoCategory cat) => cat.name.toLowerCase() == value.trim().toLowerCase())) {
+                                  return AppLocale.categoryNameExistsError.getString(dialogContext);
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                        ],
                       ),
-                      validator: (value) {
-                        if (value == null || value.trim().isEmpty) {
-                          return AppLocale.categoryNameEmptyError.getString(dialogContext);
-                        }
-                        if (_customCategories.any((cat) => cat.toLowerCase() == value.trim().toLowerCase())) {
-                          return AppLocale.categoryNameExistsError.getString(dialogContext);
-                        }
-                        return null;
-                      },
-                    ),
-                  ],
+                      // The SizedBox(height: 16) and the old Row containing color stuff and expand/collapse button are removed.
+                    ],
+                  ),
                 ),
               ),
-            ),
-            actions: <Widget>[
-              TextButton(
-                child: Text(AppLocale.cancelButtonText.getString(dialogContext)),
-                onPressed: () {
-                  Navigator.of(dialogContext).pop(null); // Dialog returns null
-                },
-              ),
-              TextButton(
-                child: Text(AppLocale.okButtonText.getString(dialogContext)),
-                onPressed: () async {
-                  if (formKey.currentState!.validate()) {
-                    final newCategory = categoryController.text.trim();
-                    // No setState here, state updates will be handled after dialog closes if category was added.
-                    // This simplifies the dialog's responsibility to just returning the name.
-                    Navigator.of(dialogContext).pop(newCategory); // Dialog returns the new category name
-                  }
-                },
-              ),
-            ],
-          );
-        },
-      );
+              actions: <Widget>[
+                TextButton(
+                  child: Text(AppLocale.cancelButtonText.getString(dialogContext)),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop(null);
+                  },
+                ),
+                TextButton(
+                  child: Text(AppLocale.add.getString(dialogContext)),
+                  onPressed: () {
+                    if (formKey.currentState!.validate()) {
+                      final newName = nameController.text.trim();
+                      final newCategory = TodoCategory(name: newName, color: selectedColorForNewCategory.value);
+                      Navigator.of(dialogContext).pop(newCategory);
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
 
-      // After the dialog closes, 'newCategoryName' holds the result.
-      if (newCategoryName != null) {
-        // If a category name was returned (not null), then proceed to update state.
-        setState(() {
-          _customCategories.add(newCategoryName!);
-          EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
-          updateHomeWidget();
-          print('[HomeWidget] Sent update request to widget provider after adding category.');
+    if (newCategoryFromDialog != null) {
+      final scaffoldMessenger = ScaffoldMessenger.of(context); // Capture ScaffoldMessenger
+      final newCategoryName = newCategoryFromDialog.name; // Capture name
 
-          _categories = [AppLocale.all.getString(context), ..._customCategories];
-
-          final newCategoryIndexInCategories = _categories.lastIndexOf(newCategoryName!);
-
-          _tabController?.removeListener(_handleTabSelection);
-          _tabController?.dispose();
-          _tabController = TabController(
-            length: _categories.length + 1, // +1 for '+' tab
-            vsync: this,
-            initialIndex: newCategoryIndexInCategories,
-          );
-          _tabController!.addListener(_handleTabSelection);
-          // _isPromptingForCategory is reset in finally
-        });
-      }
-    } finally {
-      // Ensure _isPromptingForCategory is reset regardless of outcome
       setState(() {
-        _isPromptingForCategory = false;
-      });
-    }
+        _customCategories.add(newCategoryFromDialog!);
+        EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
 
-    // Handle tab restoration if no category was added and an index was provided
-    if (newCategoryName == null && selectedIndexToRestore != null && _tabController != null) {
-      if (_tabController!.index == _categories.length && mounted) {
-        // Check if current context is still valid before animating.
-        // This ensures we only try to animate if the widget is still in the tree.
-        _tabController!.animateTo(selectedIndexToRestore);
+        if (myCurrentUser != null) {
+          myCurrentUser!.categories = List<TodoCategory>.from(_customCategories);
+          FirebaseRepoInteractor.instance.updateUserData(myCurrentUser!);
+        }
+        updateHomeWidget();
+        scaffoldMessenger.showSnackBar( // Use captured ScaffoldMessenger
+          SnackBar(content: Text(AppLocale.categoryAddedSnackbar.getString(context).replaceAll('{categoryName}', newCategoryName))), // Use captured name & Assuming parameterized
+        );
+        print('[HomeWidget] Sent update request to widget provider after adding category.');
+      });
+
+      await _initializeTabs();
+      if(mounted && _tabController != null) {
+        final newCategoryIndexInTabs = _categoryTabsList.indexWhere((TodoCategory cat) => cat.name == newCategoryName); // Use captured name
+        if (newCategoryIndexInTabs != -1) {
+          _tabController!.animateTo(newCategoryIndexInTabs);
+        } else {
+          _tabController!.animateTo(0);
+        }
+      }
+    } else {
+      if (selectedIndexToRestore != null && _tabController != null) {
+        if (_tabController!.index == _categoryTabsList.length && mounted) {
+          _tabController!.animateTo(selectedIndexToRestore);
+        }
       }
     }
-
-    return newCategoryName; // Return the new category name or null
+    return newCategoryFromDialog;
   }
 
   void _showTodoContextMenu(TodoListItem todoItem) {
@@ -1543,12 +1804,13 @@ class _HomePageState extends State<HomePage>
     showModalBottomSheet(
       context: context,
       builder: (BuildContext bottomSheetContext) {
+        // final bottomSheetAppLocale = AppLocale.of(bottomSheetContext); // Or use appLocale from above
         return SafeArea(
           child: Wrap(
             children: <Widget>[
               ListTile(
                 leading: const Icon(Icons.edit),
-                title: Text(AppLocale.editMenuItem.getString(context)),
+                title: Text(AppLocale.editMenuItem.getString(bottomSheetContext)),
                 onTap: () {
                   Navigator.of(bottomSheetContext).pop();
                   // Logic to save previous item is handled by onLongPress or onTap before calling this.
@@ -1559,7 +1821,7 @@ class _HomePageState extends State<HomePage>
               ),
               ListTile(
                 leading: const Icon(Icons.category),
-                title: Text(AppLocale.moveToCategoryMenuItem.getString(context)),
+                title: Text(AppLocale.moveToCategoryMenuItem.getString(bottomSheetContext)),
                 onTap: () {
                   Navigator.of(bottomSheetContext).pop();
                   _promptMoveToCategory(todoItem);
@@ -1567,7 +1829,7 @@ class _HomePageState extends State<HomePage>
               ),
               ListTile(
                 leading: const Icon(Icons.delete, color: Colors.red),
-                title: Text(AppLocale.deleteMenuItem.getString(context), style: const TextStyle(color: Colors.red)),
+                title: Text(AppLocale.deleteMenuItem.getString(bottomSheetContext), style: const TextStyle(color: Colors.red)),
                 onTap: () {
                   Navigator.of(bottomSheetContext).pop();
                   _confirmDeleteItem(todoItem);
@@ -1581,13 +1843,13 @@ class _HomePageState extends State<HomePage>
   }
 
   void _confirmDeleteItem(TodoListItem todoItem) {
-     DialogHelper.showAlertDialog(
+    DialogHelper.showAlertDialog(
         context,
-        AppLocale.doUwant2Delete.getString(context), // Assuming this key exists
-        AppLocale.thisCantBeUndone.getString(context), // Assuming this key exists
+        AppLocale.doUwant2Delete.getString(context),
+       "'${todoItem.text}' ${AppLocale.willBeDeleted.getString(context)} ${AppLocale.thisCantBeUndone.getString(context)}",
         () {
-      Navigator.of(context).pop(); // dismiss confirmation dialog
-      _setEditingTodo(null); // Exit edit mode if the item being deleted was in edit mode
+      Navigator.of(context).pop();
+      _setEditingTodo(null);
       setState(() {
         items.remove(todoItem);
         // if (itemOnEditIndex >= items.length) { // Adjust if delete was last item // Removed
@@ -1599,18 +1861,22 @@ class _HomePageState extends State<HomePage>
         _updateList();
       });
     }, () {
-      // Cancel
-      Navigator.of(context).pop(); // dismiss dialog
-    });
+      Navigator.of(context).pop();
+    },
+       okBtnTxt: AppLocale.delete.getString(context),
+       okColor: Colors.red,
+     );
   }
 
   void _promptMoveToCategory(TodoListItem todoItem) async {
-    List<String> availableCategories = List.from(_customCategories);
-    // String? currentItemCategory = todoItem.category; // Not strictly needed for display logic here
+    List<TodoCategory> availableCategories = List.from(_customCategories);
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    // final pageAppLocale = AppLocale.of(context); // Removed
 
-    showDialog<String>(
+    showDialog<TodoCategory?>(
       context: context,
       builder: (BuildContext dialogContext) {
+        // final dLocale = AppLocale.of(dialogContext); // Removed
         return SimpleDialog(
           title: Text(AppLocale.selectCategoryDialogTitle.getString(dialogContext)),
           children: <Widget>[
@@ -1620,17 +1886,17 @@ class _HomePageState extends State<HomePage>
               },
               child: Text(AppLocale.uncategorizedCategory.getString(dialogContext)),
             ),
-            ...availableCategories.map((category) {
+            ...availableCategories.map((TodoCategory category) {
               return SimpleDialogOption(
                 onPressed: () {
                   Navigator.pop(dialogContext, category);
                 },
-                child: Text(category),
+                child: Text(category.name),
               );
             }).toList(),
             SimpleDialogOption(
               onPressed: () {
-                Navigator.pop(dialogContext, kAddNewCategoryOption); // Special value for "Add New"
+                Navigator.pop(dialogContext, TodoCategory(name: kAddNewCategoryOption));
               },
               // Assuming AppLocale.addNewCategoryMenuItem will be added to your localization files
               // For now, using a placeholder string or you can add it to AppLocale.dart
@@ -1639,66 +1905,60 @@ class _HomePageState extends State<HomePage>
           ],
         );
       },
-    ).then((selectedCategoryNameOrAction) {
-      if (selectedCategoryNameOrAction == kAddNewCategoryOption) {
-        // User selected "Add New Category"
-        _promptForNewCategory().then((newlyCreatedCategoryName) {
-          if (newlyCreatedCategoryName != null && newlyCreatedCategoryName.isNotEmpty) {
-            // New category was created
+    ).then((selectedCategoryOrAction) {
+      if (selectedCategoryOrAction?.name == kAddNewCategoryOption) {
+        _promptForNewCategory().then((newlyCreatedCategory) {
+          if (newlyCreatedCategory != null && newlyCreatedCategory.name.isNotEmpty) {
             setState(() {
-              todoItem.category = newlyCreatedCategoryName;
-              _updateList(); // Save the change
+              todoItem.category = newlyCreatedCategory.name;
+              _updateList();
             });
-            _initializeTabs(); // Refresh tab bar, this will re-initialize tabs and controller
+            _initializeTabs();
 
             // Show SnackBar confirmation
             final snackBar = SnackBar(
               content: Text(
-                AppLocale.itemMovedSnackbar.getString(context).replaceAll('{categoryName}', newlyCreatedCategoryName),
+                AppLocale.itemMovedSnackbar.getString(context).replaceAll('{categoryName}', newlyCreatedCategory.name), // Assuming parameterized
               ),
             );
-            ScaffoldMessenger.of(context).showSnackBar(snackBar);
+            scaffoldMessenger.showSnackBar(snackBar);
           }
           // If newlyCreatedCategoryName is null, user cancelled creation, do nothing further.
         });
       } else {
-        // User selected an existing category or "Uncategorized"
-        final selectedCategoryName = selectedCategoryNameOrAction as String?; // Cast to String? as it can be null
+        final selectedCategoryName = selectedCategoryOrAction?.name;
 
-        if (selectedCategoryName != todoItem.category || (selectedCategoryName == null && todoItem.category != null) || (selectedCategoryName != null && todoItem.category == null) ) {
-          bool categoryWasActuallySelected = true;
-          if(selectedCategoryName == null && todoItem.category == null) {
-              categoryWasActuallySelected = false;
-          }
-
-          if (categoryWasActuallySelected) {
-            setState(() {
-              todoItem.category = selectedCategoryName;
-              _updateList();
-            });
-            final snackBar = SnackBar(
-              content: Text(
-                selectedCategoryName == null
-                    ? AppLocale.itemUncategorizedSnackbar.getString(context)
-                    : AppLocale.itemMovedSnackbar.getString(context).replaceAll('{categoryName}', selectedCategoryName),
-              ),
-            );
-            ScaffoldMessenger.of(context).showSnackBar(snackBar);
-          }
+        if (selectedCategoryName != todoItem.category) {
+          setState(() {
+            todoItem.category = selectedCategoryName;
+            _updateList();
+          });
+          final snackBar = SnackBar(
+            content: Text(
+              selectedCategoryName == null
+                  ? AppLocale.itemUncategorizedSnackbar.getString(context)
+                  : AppLocale.itemMovedSnackbar.getString(context).replaceAll('{categoryName}', selectedCategoryName), // Assuming parameterized
+            ),
+          );
+          scaffoldMessenger.showSnackBar(snackBar);
         }
       }
     });
   }
-  Future<String?> _promptRenameCategory(String oldCategoryName) async {
-    final TextEditingController categoryController = TextEditingController(text: oldCategoryName);
+
+  Future<TodoCategory?> _promptRenameCategory(TodoCategory oldCategory) async {
+    final TextEditingController categoryController = TextEditingController(text: oldCategory.name);
     final formKey = GlobalKey<FormState>();
-    String? newCategoryName;
+    TodoCategory? renamedCategory;
+    final scaffoldMessenger = ScaffoldMessenger.of(context);
+    // final pageAppLocale = AppLocale.of(context); // Removed
 
     try {
-      newCategoryName = await showDialog<String>(
+      String? newNameStr = await showDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (BuildContext dialogContext) {
+          // final dialogAppLocale = AppLocale.of(dialogContext); // Removed
           return AlertDialog(
             title: Text(AppLocale.renameCategoryDialogTitle.getString(dialogContext)),
             content: SingleChildScrollView(
@@ -1714,13 +1974,11 @@ class _HomePageState extends State<HomePage>
                           return AppLocale.categoryNameEmptyError.getString(dialogContext);
                         }
                         final newNameTrimmed = value.trim();
-                        if (newNameTrimmed.toLowerCase() == AppLocale.all.getString(dialogContext).toLowerCase()) {
-                          return AppLocale.categoryNameExistsError.getString(dialogContext); // Or a more specific error
+                        if (newNameTrimmed.toLowerCase() == AppLocale.all.getString(dialogContext).toLowerCase()) { // Assuming 'all' key needs context
+                          return AppLocale.categoryNameExistsError.getString(dialogContext);
                         }
-                        // Check against _customCategories for uniqueness,
-                        // unless it's the original name (allowing case changes)
-                        if (newNameTrimmed.toLowerCase() != oldCategoryName.toLowerCase() &&
-                            _customCategories.any((cat) => cat.toLowerCase() == newNameTrimmed.toLowerCase())) {
+                        if (newNameTrimmed.toLowerCase() != oldCategory.name.toLowerCase() &&
+                            _customCategories.any((cat) => cat.name.toLowerCase() == newNameTrimmed.toLowerCase())) {
                           return AppLocale.categoryNameExistsError.getString(dialogContext);
                         }
                         return null;
@@ -1734,7 +1992,7 @@ class _HomePageState extends State<HomePage>
               TextButton(
                 child: Text(AppLocale.cancelButtonText.getString(dialogContext)),
                 onPressed: () {
-                  Navigator.of(dialogContext).pop(null); // Dialog returns null
+                  Navigator.of(dialogContext).pop(null);
                 },
               ),
               TextButton(
@@ -1750,46 +2008,40 @@ class _HomePageState extends State<HomePage>
         },
       );
 
-      if (newCategoryName != null && newCategoryName != oldCategoryName) {
-        // If a new valid name was returned and it's different from the old one
+      if (newNameStr != null && newNameStr != oldCategory.name) {
+        renamedCategory = TodoCategory(name: newNameStr, color: oldCategory.color);
         setState(() {
-          final oldNameIndex = _customCategories.indexWhere((cat) => cat.toLowerCase() == oldCategoryName.toLowerCase());
-          if (oldNameIndex != -1) {
-            _customCategories[oldNameIndex] = newCategoryName!;
+          final oldCategoryIndex = _customCategories.indexWhere((cat) => cat.name.toLowerCase() == oldCategory.name.toLowerCase());
+          if (oldCategoryIndex != -1) {
+            _customCategories[oldCategoryIndex] = renamedCategory!;
           }
 
           // Update items
           for (var item in items) {
-            if (item.category == oldCategoryName) {
-              item.category = newCategoryName;
+            if (item.category == oldCategory.name) {
+              item.category = renamedCategory!.name;
             }
           }
 
           EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
+          if (myCurrentUser != null) {
+            myCurrentUser!.categories = List<TodoCategory>.from(_customCategories);
+            FirebaseRepoInteractor.instance.updateUserData(myCurrentUser!);
+          }
           updateHomeWidget();
-          print('[HomeWidget] Sent update request to widget provider after renaming category.');
-          _updateList(); // Persist item changes
-          _initializeTabs(); // Refresh UI
+          _updateList();
+          _initializeTabs();
 
           // Show SnackBar
           final snackBar = SnackBar(
-            content: Text(
-              AppLocale.categoryRenamedSnackbar.getString(context)
-                  .replaceAll('{oldName}', oldCategoryName)
-                  .replaceAll('{newName}', newCategoryName!),
-            ),
+            content: Text(AppLocale.categoryRenamedSnackbar.getString(context).replaceAll('{oldCategoryName}', oldCategory.name).replaceAll('{newCategoryName}', newNameStr)), // Assuming parameterized
           );
-          ScaffoldMessenger.of(context).showSnackBar(snackBar);
+          scaffoldMessenger.showSnackBar(snackBar);
         });
-      } else if (newCategoryName != null && newCategoryName == oldCategoryName) {
-        // Name is the same (possibly different case, but validation passes this)
-        // We still might want to update if the casing changed and categories are case-sensitive in storage
-        // For this implementation, if only casing changed, we effectively treat it as "no change" for persistence,
-        // but we return the potentially case-changed newCategoryName.
-        // If strict case persistence is needed, _customCategories and item.category should be updated.
-        // For now, we assume the main goal is achieved if the name (ignoring case for comparison) is "the same".
+      } else if (newNameStr != null && newNameStr == oldCategory.name) {
+        renamedCategory = oldCategory;
       }
-      return newCategoryName; // Return the new name or null if cancelled
+      return renamedCategory;
 
     } catch (e) {
       // Handle any errors during the process
@@ -2066,7 +2318,6 @@ class _HomePageState extends State<HomePage>
     );
   }
 
-  // Renamed existing method to avoid conflict
   void _toggleSearchUI() {
     setState(() {
       _isSearching = !_isSearching;
@@ -2099,10 +2350,11 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    final String currentCategoryName = _tabController != null && _tabController!.index < _categories.length
-        ? _categories[_tabController!.index]
-        : AppLocale.all.getString(context);
-    final bool isAllTab = false;//currentCategoryName == AppLocale.all.getString(context);
+    final TodoCategory currentCategoryObj = (_tabController != null && _tabController!.index < _categoryTabsList.length)
+        ? _categoryTabsList[_tabController!.index]
+        : TodoCategory(name: AppLocale.all.getString(context));
+
+    final bool isAllTab = currentCategoryObj.name == AppLocale.all.getString(context);
 
     if (isAllTab) {
       newResults = items
@@ -2111,48 +2363,31 @@ class _HomePageState extends State<HomePage>
               item.text.toLowerCase().contains(lowerCaseQuery))
           .toList();
     } else {
-      // Search in current category first
-      // final List<TodoListItem> currentCategoryMatches = items
-          // .where((item) =>
-          //     !item.isArchived &&
-          //     item.category == currentCategoryName &&
-          //     item.text.toLowerCase().contains(lowerCaseQuery))
-          // .toList();
-      // newResults.addAll(currentCategoryMatches);
-
-      // Search in other categories
-      for (String otherCategory in _categories) {
-        // if (otherCategory == currentCategoryName) {// || otherCategory == AppLocale.all.getString(context)) {
-        //   continue; // Skip current and "All" tab
-        // }
+      for (TodoCategory otherCategory in _categoryTabsList) {
         final List<TodoListItem> otherCategoryMatches = items
             .where((item) =>
                 !item.isArchived &&
-                item.category == otherCategory && // Make sure item.category can be null for "Uncategorized"
+                item.category == otherCategory.name &&
                 item.text.toLowerCase().contains(lowerCaseQuery))
             .toList();
 
         if (otherCategoryMatches.isNotEmpty) {
           // Add header for this category
           // Store AppLocale keys for headers
-          newResults.add(TodoListItem("$HEADER_PREFIX${AppLocale.resultsInCategory}::$otherCategory", category: otherCategory));
+          newResults.add(TodoListItem("$HEADER_PREFIX${AppLocale.resultsInCategory.getString(context).replaceAll('{categoryName}', otherCategory.name)}", category: otherCategory.name)); // Assuming parameterized
           newResults.addAll(otherCategoryMatches);
         }
       }
-       // Also search for items that are uncategorized if current tab isn't "All"
-      // and add them directly without a header.
-      if (!isAllTab) {
-        final List<TodoListItem> uncategorizedMatches = items
-            .where((item) =>
-                !item.isArchived &&
-                item.category == null && // Uncategorized items
-                item.text.toLowerCase().contains(lowerCaseQuery))
-            .toList();
-        if (uncategorizedMatches.isNotEmpty) {
-          // Add uncategorized matches directly with a header
-          newResults.add(TodoListItem("$HEADER_PREFIX${AppLocale.resultsInAllCategory.getString(context)}", category: null));
-          newResults.addAll(uncategorizedMatches);
-        }
+      final List<TodoListItem> uncategorizedMatches = items
+          .where((item) =>
+              !item.isArchived &&
+              item.category == null &&
+              item.text.toLowerCase().contains(lowerCaseQuery))
+          .toList();
+
+      if (uncategorizedMatches.isNotEmpty) {
+        newResults.add(TodoListItem("$HEADER_PREFIX${AppLocale.resultsInAllCategory.getString(context)}", category: null));
+        newResults.addAll(uncategorizedMatches);
       }
     }
 
@@ -2166,213 +2401,643 @@ class _HomePageState extends State<HomePage>
   ///
   /// Returns a search button and a popup menu with various actions.
   List<Widget> _buildDefaultAppBarActions(BuildContext context) {
-    final searchButton = IconButton(
-      icon: const Icon(Icons.search),
+    // {
+    //   final searchButton = IconButton(
+    //     icon: const Icon(Icons.search),
+    //     onPressed: _toggleSearchUI,
+    //     tooltip: AppLocale.searchTodosTooltip.getString(context),
+    //   );
+    //
+    //   final menuButton = PopupMenuButton<String>(
+    //     onSelected: (value) async {
+    //       switch (value) {
+    //         case kInstallMenuButtonName:
+    //           showInstallPrompt();
+    //           context.showSnackBar(AppLocale.appIsInstalled.getString(context));
+    //           break;
+    //         case kArchiveMenuButtonName:
+    //           showArchivedTodos();
+    //           break;
+    //         case kLoginButtonMenu:
+    //           Navigator.pushReplacement(
+    //             context,
+    //             MaterialPageRoute(builder: (context) => const OnboardingScreen()),
+    //           );
+    //           break;
+    //         case kSettingsMenuButtonName:
+    //           final result = await Navigator.push(
+    //             context,
+    //             MaterialPageRoute(builder: (context) => const SettingsScreen()),
+    //           );
+    //           if (result == true && mounted) {
+    //             setState(() {
+    //               _loadingData = loadList();
+    //             });
+    //             await _initializeTabs();
+    //             if (mounted && _tabController != null && _tabController!.length > 0) {
+    //               _tabController!.animateTo(0);
+    //             }
+    //           }
+    //           break;
+    //         case kRenameCategoryMenuButtonName:
+    //           if (_isCurrentCategoryCustom()) {
+    //             final currentCategoryName = _categories[_tabController!.index];
+    //             _promptRenameCategory(currentCategoryName);
+    //           }
+    //           break;
+    //         case kDeleteCategoryMenuButtonName:
+    //           if (_isCurrentCategoryCustom()) {
+    //             final currentCategoryName = _categories[_tabController!.index];
+    //             DialogHelper.showAlertDialog(
+    //               context,
+    //               AppLocale.deleteCategoryConfirmationTitle.getString(context),
+    //               AppLocale.deleteCategoryConfirmationMessage
+    //                   .getString(context)
+    //                   .replaceAll('{categoryName}', currentCategoryName),
+    //                   () {
+    //                 Navigator.of(context).pop();
+    //                 setState(() {
+    //                   _customCategories.removeWhere(
+    //                           (cat) => cat.toLowerCase() == currentCategoryName.toLowerCase());
+    //                   for (var item in items) {
+    //                     if (item.category == currentCategoryName) {
+    //                       item.category = null;
+    //                     }
+    //                   }
+    //                   EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
+    //                   updateHomeWidget();
+    //                   print('[HomeWidget] Sent update request to widget provider after deleting category.');
+    //                   _updateList();
+    //                   _initializeTabs().then((_) {
+    //                     if (mounted && _tabController != null) {
+    //                       _tabController!.index = 0;
+    //                     }
+    //                   });
+    //                 });
+    //                 ScaffoldMessenger.of(context).showSnackBar(
+    //                   SnackBar(
+    //                     content: Text(
+    //                       AppLocale.categoryDeletedSnackbar
+    //                           .getString(context)
+    //                           .replaceAll('{categoryName}', currentCategoryName),
+    //                     ),
+    //                   ),
+    //                 );
+    //               },
+    //                   () {
+    //                 Navigator.of(context).pop();
+    //               },
+    //             );
+    //           }
+    //           break;
+    //         case kShareCategoryMenuButtonName:
+    //           if (_isCurrentCategoryCustom()) {
+    //             final currentCategoryName = _categories[_tabController!.index];
+    //             _showShareDialog(currentCategoryName);
+    //           }
+    //           break;
+    //       }
+    //     },
+    //     itemBuilder: (BuildContext context) {
+    //       final itemsList = <PopupMenuEntry<String>>[];
+    //
+    //       if (!isLoggedIn) {
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kLoginButtonMenu,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.supervised_user_circle, color: Colors.blue),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(AppLocale.login.getString(context)),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //       }
+    //
+    //       if (isInstallable()) {
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kInstallMenuButtonName,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.install_mobile, color: Colors.blue),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(AppLocale.installApp.getString(context)),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //       }
+    //
+    //       if (items.any((item) => item.isArchived)) {
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kArchiveMenuButtonName,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.archive, color: Colors.blue),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(AppLocale.archive.getString(context)),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //       }
+    //
+    //       if (_isCurrentCategoryCustom()) {
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kRenameCategoryMenuButtonName,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.edit, color: Colors.blue),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(AppLocale.renameCategoryMenuButton.getString(context)),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kDeleteCategoryMenuButtonName,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.delete_outline, color: Colors.red),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(
+    //                   AppLocale.deleteCategoryMenuButton.getString(context),
+    //                   style: const TextStyle(color: Colors.red),
+    //                 ),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //         itemsList.add(
+    //           PopupMenuItem<String>(
+    //             value: kShareCategoryMenuButtonName,
+    //             child: Row(
+    //               children: [
+    //                 const Icon(Icons.share, color: Colors.blue),
+    //                 const SizedBox(width: 8.0),
+    //                 Text(AppLocale.shareCategory.getString(context)),
+    //               ],
+    //             ),
+    //           ),
+    //         );
+    //       }
+    //
+    //       itemsList.add(
+    //         PopupMenuItem<String>(
+    //           value: kSettingsMenuButtonName,
+    //           child: Row(
+    //             children: [
+    //               const Icon(Icons.settings_outlined, color: Colors.blue),
+    //               const SizedBox(width: 8.0),
+    //               Text(AppLocale.settings.getString(context)),
+    //             ],
+    //           ),
+    //         ),
+    //       );
+    //
+    //       return itemsList;
+    //     },
+    //   );
+    //
+    //   return [searchButton, menuButton];
+    // }
+    final searchUIToggleButton = IconButton(
+      icon: searchIcon,
       onPressed: _toggleSearchUI,
       tooltip: AppLocale.searchTodosTooltip.getString(context),
+      padding: EdgeInsets.zero,
+      constraints: BoxConstraints(),
     );
 
-    final menuButton = PopupMenuButton<String>(
+    final popupMenuButton = PopupMenuButton<String>(
       onSelected: (value) async {
-        switch (value) {
-          case kInstallMenuButtonName:
-            showInstallPrompt();
-            context.showSnackBar(AppLocale.appIsInstalled.getString(context));
-            break;
-          case kArchiveMenuButtonName:
-            showArchivedTodos();
-            break;
-          case kLoginButtonMenu:
-            Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (context) => const OnboardingScreen()),
-            );
-            break;
-          case kSettingsMenuButtonName:
-            final result = await Navigator.push(
-              context,
-              MaterialPageRoute(builder: (context) => const SettingsScreen()),
-            );
-            if (result == true && mounted) {
-              setState(() {
-                _loadingData = loadList();
-              });
-              await _initializeTabs();
-              if (mounted && _tabController != null && _tabController!.length > 0) {
+        // final pageAppLocale = AppLocale.of(context); // Removed, use direct getString
+        final scaffoldMessenger = ScaffoldMessenger.of(context);
+        final currentNavigator = Navigator.of(context);
+
+        if (value == kInstallMenuButtonName) {
+          showInstallPrompt();
+          if (mounted) scaffoldMessenger.showSnackBar(SnackBar(content: Text(AppLocale.appIsInstalled.getString(context))));
+        } else if (value == kArchiveMenuButtonName) {
+          showArchivedTodos();
+        } else if (value == kLoginButtonMenu && mounted) {
+          currentNavigator.pushReplacement(
+              MaterialPageRoute(
+                  builder: (context) => const OnboardingScreen()));
+        } else if (value == kSettingsMenuButtonName) {
+          final result = await currentNavigator.push(
+              MaterialPageRoute(
+                  builder: (context) => const SettingsScreen()));
+          if (result == true && mounted) {
+            setState(() {
+              _loadingData = loadList();
+            });
+            await _initializeTabs();
+            if (mounted && _tabController != null && _tabController!.length > 0) {
                 _tabController!.animateTo(0);
-              }
             }
-            break;
-          case kRenameCategoryMenuButtonName:
-            if (_isCurrentCategoryCustom()) {
-              final currentCategoryName = _categories[_tabController!.index];
-              _promptRenameCategory(currentCategoryName);
-            }
-            break;
-          case kDeleteCategoryMenuButtonName:
-            if (_isCurrentCategoryCustom()) {
-              final currentCategoryName = _categories[_tabController!.index];
-              DialogHelper.showAlertDialog(
-                context,
-                AppLocale.deleteCategoryConfirmationTitle.getString(context),
-                AppLocale.deleteCategoryConfirmationMessage
-                    .getString(context)
-                    .replaceAll('{categoryName}', currentCategoryName),
-                () {
-                  Navigator.of(context).pop();
-                  setState(() {
-                    _customCategories.removeWhere(
-                        (cat) => cat.toLowerCase() == currentCategoryName.toLowerCase());
-                    for (var item in items) {
-                      if (item.category == currentCategoryName) {
-                        item.category = null;
-                      }
+          }
+        } else if (value == kRenameCategoryMenuButtonName) {
+          if (_isCurrentCategoryCustom()) {
+            final currentCategoryToRename = _categoryTabsList[_tabController!.index];
+            _promptRenameCategory(currentCategoryToRename);
+          }
+        } else if (value == kDeleteCategoryMenuButtonName) {
+          if (_isCurrentCategoryCustom() && mounted) {
+            final categoryToDelete = _categoryTabsList[_tabController!.index];
+            DialogHelper.showAlertDialog(
+              context,
+              AppLocale.deleteCategoryConfirmationTitle.getString(context),
+              AppLocale.deleteCategoryConfirmationMessage.getString(context).replaceAll('{categoryName}', categoryToDelete.name) // Assuming it's a parameterized key
+              + " " + AppLocale.deleteCategoryConfirmationMessageSuffix.getString(context),
+              () {
+                Navigator.of(context).pop();
+                setState(() {
+                  _customCategories.removeWhere((cat) => cat.name.toLowerCase() == categoryToDelete.name.toLowerCase());
+                  for (var item in items) {
+                    if (item.category == categoryToDelete.name) {
+                      item.category = null;
                     }
-                    EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
-                    updateHomeWidget();
-                    print('[HomeWidget] Sent update request to widget provider after deleting category.');
-                    _updateList();
-                    _initializeTabs().then((_) {
-                      if (mounted && _tabController != null) {
-                        _tabController!.index = 0;
-                      }
-                    });
+                  }
+                  EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
+                  if (myCurrentUser != null) {
+                    myCurrentUser!.categories = List<TodoCategory>.from(_customCategories);
+                    FirebaseRepoInteractor.instance.updateUserData(myCurrentUser!);
+                  }
+                  updateHomeWidget();
+                  print('[HomeWidget] Sent update request to widget provider after deleting category.');
+                  _updateList();
+                  _initializeTabs().then((_) {
+                    if (mounted && _tabController != null && _tabController!.length > 0) {
+                        _tabController!.animateTo(0);
+                    }
                   });
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                        AppLocale.categoryDeletedSnackbar
-                            .getString(context)
-                            .replaceAll('{categoryName}', currentCategoryName),
-                      ),
-                    ),
-                  );
-                },
-                () {
-                  Navigator.of(context).pop();
-                },
-              );
-            }
-            break;
-          case kShareCategoryMenuButtonName:
-            if (_isCurrentCategoryCustom()) {
-              final currentCategoryName = _categories[_tabController!.index];
-              _showShareDialog(currentCategoryName);
-            }
-            break;
+                });
+                if (mounted) scaffoldMessenger.showSnackBar(SnackBar(
+                  content: Text(AppLocale.categoryDeletedSnackbar.getString(context).replaceAll('{categoryName}', categoryToDelete.name)), // Assuming parameterized
+                ));
+              },
+              () {
+                Navigator.of(context).pop();
+              },
+              okBtnTxt: AppLocale.delete.getString(context),
+              okColor: Colors.red,
+            );
+          }
+        } else if (value == kCategoryOptionsMenuButtonName && mounted) {
+          if (_isCurrentCategoryCustom()) {
+            final TodoCategory currentCategory = _categoryTabsList[_tabController!.index];
+            _showCategoryOptionsDialog(currentCategory);
+          }
         }
       },
       itemBuilder: (BuildContext context) {
-        final itemsList = <PopupMenuEntry<String>>[];
-
-        if (!isLoggedIn) {
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kLoginButtonMenu,
-              child: Row(
-                children: [
-                  const Icon(Icons.supervised_user_circle, color: Colors.blue),
-                  const SizedBox(width: 8.0),
-                  Text(AppLocale.login.getString(context)),
-                ],
-              ),
-            ),
-          );
-        }
-
-        if (isInstallable()) {
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kInstallMenuButtonName,
-              child: Row(
-                children: [
-                  const Icon(Icons.install_mobile, color: Colors.blue),
-                  const SizedBox(width: 8.0),
-                  Text(AppLocale.installApp.getString(context)),
-                ],
-              ),
-            ),
-          );
-        }
-
-        if (items.any((item) => item.isArchived)) {
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kArchiveMenuButtonName,
-              child: Row(
-                children: [
-                  const Icon(Icons.archive, color: Colors.blue),
-                  const SizedBox(width: 8.0),
-                  Text(AppLocale.archive.getString(context)),
-                ],
-              ),
-            ),
-          );
-        }
-
-        if (_isCurrentCategoryCustom()) {
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kRenameCategoryMenuButtonName,
-              child: Row(
-                children: [
-                  const Icon(Icons.edit, color: Colors.blue),
-                  const SizedBox(width: 8.0),
-                  Text(AppLocale.renameCategoryMenuButton.getString(context)),
-                ],
-              ),
-            ),
-          );
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kDeleteCategoryMenuButtonName,
-              child: Row(
-                children: [
-                  const Icon(Icons.delete_outline, color: Colors.red),
-                  const SizedBox(width: 8.0),
-                  Text(
-                    AppLocale.deleteCategoryMenuButton.getString(context),
-                    style: const TextStyle(color: Colors.red),
-                  ),
-                ],
-              ),
-            ),
-          );
-          itemsList.add(
-            PopupMenuItem<String>(
-              value: kShareCategoryMenuButtonName,
-              child: Row(
-                children: [
-                  const Icon(Icons.share, color: Colors.blue),
-                  const SizedBox(width: 8.0),
-                  Text(AppLocale.shareCategory.getString(context)),
-                ],
-              ),
-            ),
-          );
-        }
-
-        itemsList.add(
-          PopupMenuItem<String>(
-            value: kSettingsMenuButtonName,
+        // final menuAppLocale = AppLocale.of(context); // Removed, use direct getString
+        List<PopupMenuItem<String>> popupMenuItems = [];
+        if (isLoggedIn == false) {
+          popupMenuItems.add(PopupMenuItem<String>(
+            value: kLoginButtonMenu,
             child: Row(
               children: [
-                const Icon(Icons.settings_outlined, color: Colors.blue),
+                const Icon(
+                  Icons.supervised_user_circle,
+                  color: Colors.blue,
+                ),
                 const SizedBox(width: 8.0),
-                Text(AppLocale.settings.getString(context)),
+                Text(AppLocale.login.getString(context)),
               ],
             ),
-          ),
-        );
+          ));
+        }
+        //Check if should show Install App prompt button
+        if (isInstallable()) {
+          popupMenuItems.add(PopupMenuItem<String>(
+            value: kInstallMenuButtonName,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.install_mobile,
+                  color: Colors.blue,
+                ),
+                const SizedBox(width: 8.0),
+                Text(AppLocale.installApp.getString(context)),
+              ],
+            ),
+          ));
+        }
+        //Check if should show Archive Button
+        if (items.any((item) => item.isArchived)) {
+          popupMenuItems.add(PopupMenuItem<String>(
+            value: kArchiveMenuButtonName,
+            child: Row(
+              children: [
+                const Icon(
+                  Icons.archive,
+                  color: Colors.blue,
+                ),
+                const SizedBox(width: 8.0),
+                Text(AppLocale.archive.getString(context)),
+              ],
+            ),
+          ));
+        }
 
-        return itemsList;
+        // Add "Rename Current Category" button if a custom category is selected
+        if (_isCurrentCategoryCustom()) {
+          popupMenuItems.add(PopupMenuItem<String>(
+            value: kCategoryOptionsMenuButtonName,
+            child: Row(
+              children: [
+                const Icon(Icons.settings_applications_outlined, color: Colors.blue),
+                const SizedBox(width: 8.0),
+                Text(AppLocale.categoryOptionsMenuItem.getString(context)),
+              ],
+            ),
+          ));
+        }
+        popupMenuItems.add(PopupMenuItem<String>(
+          value: kSettingsMenuButtonName,
+          child: Row(
+            children: [
+              const Icon(
+                Icons.settings_outlined,
+                color: Colors.blue,
+              ),
+              const SizedBox(width: 8.0),
+              Text(AppLocale.settings.getString(context)),
+            ],
+          ),
+        ));
+        return popupMenuItems;
       },
     );
+    return [searchUIToggleButton, popupMenuButton];
+  }
 
-    return [searchButton, menuButton];
+  void _showCategoryOptionsDialog(TodoCategory originalCategory) {
+    final TextEditingController nameController = TextEditingController(text: originalCategory.name);
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
+    TodoCategory categoryBeingEdited = originalCategory;
+    final scaffoldMessenger = ScaffoldMessenger.of(context); // Capture for async gap
+
+
+    showDialog(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setStateDialog) {
+            return AlertDialog(
+              title: Text(AppLocale.editCategoryDialogTitle.getString(dialogContext)),
+              content: SingleChildScrollView(
+                child: Form(
+                  key: formKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Row(
+                        mainAxisSize: MainAxisSize.max,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8.0),
+                            child: Tooltip(
+                              message: AppLocale.selectColorTooltip.getString(dialogContext),
+                              child: InkWell(
+                                onTap: () async {
+                                  final int? selectedColor = await _selectCategoryColor(dialogContext, categoryBeingEdited);
+                                  if (selectedColor != null) {
+                                    setStateDialog(() {
+                                      categoryBeingEdited = categoryBeingEdited.copyWith(color: selectedColor);
+                                    });
+                                  }
+                                },
+                                child: CircleAvatar(
+                                  radius: 18, // Outer radius for border
+                                  backgroundColor: Theme.of(dialogContext).dividerColor, // Border color
+                                  child: CircleAvatar(
+                                    radius: 16, // Inner radius for actual color
+                                    backgroundColor: Color(categoryBeingEdited.color),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: TextFormField(
+                              controller: nameController,
+                              decoration: InputDecoration(labelText: AppLocale.categoryNameHintText.getString(dialogContext)),
+                              validator: (value) {
+                                if (value == null || value.trim().isEmpty) {
+                                  return AppLocale.categoryNameEmptyError.getString(dialogContext);
+                                }
+                                final newNameTrimmed = value.trim();
+                                if (newNameTrimmed.toLowerCase() == AppLocale.all.getString(dialogContext).toLowerCase()) { // Assuming 'all' key needs context
+                                  return AppLocale.categoryNameExistsError.getString(dialogContext);
+                                }
+                                if (newNameTrimmed.toLowerCase() != originalCategory.name.toLowerCase() &&
+                                    _customCategories.any((TodoCategory cat) =>
+                                        cat.name.toLowerCase() == newNameTrimmed.toLowerCase() &&
+                                        cat.name.toLowerCase() != originalCategory.name.toLowerCase())) {
+                                  return AppLocale.categoryNameExistsError.getString(dialogContext); // Corrected this line
+                                }
+                                return null;
+                              },
+                              onChanged: (value) {
+                                 // If live title update is desired for AlertDialog:
+                                 // setStateDialog(() { /* Update a local variable for title if needed */});
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              actionsAlignment: MainAxisAlignment.spaceBetween,
+              actions: <Widget>[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+                  child: Text(AppLocale.deleteCategoryButtonText.getString(dialogContext), style: const TextStyle(color: Colors.white)),
+                  onPressed: () {
+                    Navigator.of(dialogContext).pop();
+                    _deleteCategoryFromOptionsDialog(originalCategory);
+                  },
+                ),
+                ElevatedButton(
+                  child: Text(AppLocale.okButtonText.getString(dialogContext)),
+                  onPressed: () async {
+                    if (formKey.currentState!.validate()) {
+                      final String newNameFromController = nameController.text.trim();
+                      final TodoCategory finalCategoryToSave = categoryBeingEdited.copyWith(name: newNameFromController);
+
+                      bool nameChanged = finalCategoryToSave.name != originalCategory.name;
+                      bool colorChanged = finalCategoryToSave.color != originalCategory.color;
+
+                      if (nameChanged || colorChanged) {
+                        int catIndexInCustom = _customCategories.indexWhere((c) => c.name.toLowerCase() == originalCategory.name.toLowerCase());
+
+                        if (catIndexInCustom != -1) {
+                          _customCategories[catIndexInCustom] = finalCategoryToSave;
+
+                          if (nameChanged) {
+                            for (var item in items) {
+                              if (item.category == originalCategory.name) {
+                                item.category = finalCategoryToSave.name;
+                              }
+                            }
+                          }
+
+                          await EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
+                          if (myCurrentUser != null) {
+                            int userCatIndex = myCurrentUser!.categories!.indexWhere((c) => c.name.toLowerCase() == originalCategory.name.toLowerCase());
+                            if (userCatIndex != -1) {
+                              myCurrentUser!.categories![userCatIndex] = finalCategoryToSave;
+                            } else {
+                              myCurrentUser!.categories = List<TodoCategory>.from(_customCategories);
+                            }
+                            await FirebaseRepoInteractor.instance.updateUserData(myCurrentUser!);
+                          }
+                          _updateList();
+                          await _initializeTabs();
+
+                          scaffoldMessenger.showSnackBar(
+                            SnackBar(content: Text(AppLocale.categoryUpdatedSnackbar.getString(context).replaceAll('{categoryName}', finalCategoryToSave.name))), // Assuming parameterized
+                          );
+                        }
+                      }
+                      Navigator.of(dialogContext).pop();
+                    }
+                  },
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  void _deleteCategoryFromOptionsDialog(TodoCategory categoryToDelete) {
+    // final appLocale = AppLocale.of(context); // Removed
+    final scaffoldMessenger = ScaffoldMessenger.of(context); // Capture for async gap
+     DialogHelper.showAlertDialog(
+      context,
+      AppLocale.deleteCategoryConfirmationTitle.getString(context),
+      AppLocale.deleteCategoryConfirmationMessage.getString(context).replaceAll('{categoryName}', categoryToDelete.name) + // Assuming parameterized
+      " " + AppLocale.deleteCategoryConfirmationMessageSuffix.getString(context),
+      () async {
+        Navigator.of(context).pop();
+
+        _customCategories.removeWhere((TodoCategory cat) => cat.name.toLowerCase() == categoryToDelete.name.toLowerCase());
+        for (var item in items) {
+          if (item.category == categoryToDelete.name) {
+            item.category = null;
+          }
+        }
+        await EncryptedSharedPreferencesHelper.saveCategories(_customCategories);
+        if (myCurrentUser != null) {
+          myCurrentUser!.categories!.removeWhere((TodoCategory cat) => cat.name.toLowerCase() == categoryToDelete.name.toLowerCase());
+          await FirebaseRepoInteractor.instance.updateUserData(myCurrentUser!);
+        }
+        _updateList();
+        await _initializeTabs().then((_) {
+          if (mounted && _tabController != null && _tabController!.length > 0) {
+              _tabController!.animateTo(0);
+          }
+        });
+        if(mounted) scaffoldMessenger.showSnackBar(SnackBar(
+          content: Text(AppLocale.categoryDeletedSnackbar.getString(context).replaceAll('{categoryName}', categoryToDelete.name)), // Assuming parameterized
+        ));
+      },
+      () {
+        Navigator.of(context).pop();
+      },
+      okBtnTxt: AppLocale.delete.getString(context),
+      okColor: Colors.red,
+    );
+  }
+
+  Future<int?> _selectCategoryColor(BuildContext dialogContext, TodoCategory currentCategoryInDialog) async { // Changed context name for clarity
+    // Using AppLocale for tooltips
+    // final appLocale = AppLocale.of(dialogContext); // Get AppLocale instance // Removed
+    final Map<int, String> colorTooltips = {
+      Colors.red.value: AppLocale.colorNameRed.getString(dialogContext),
+      Colors.green.value: AppLocale.colorNameGreen.getString(dialogContext),
+      Colors.blue.value: AppLocale.colorNameBlue.getString(dialogContext),
+      Colors.yellow.value: AppLocale.colorNameYellow.getString(dialogContext),
+      Colors.purple.value: AppLocale.colorNamePurple.getString(dialogContext),
+      Colors.orange.value: AppLocale.colorNameOrange.getString(dialogContext),
+      Colors.pink.value: AppLocale.colorNamePink.getString(dialogContext),
+      Colors.brown.value: AppLocale.colorNameBrown.getString(dialogContext),
+      Colors.teal.value: AppLocale.colorNameTeal.getString(dialogContext),
+      Colors.cyan.value: AppLocale.colorNameCyan.getString(dialogContext),
+      Colors.white.value: AppLocale.colorNameWhite.getString(dialogContext),
+      Colors.grey.value: AppLocale.colorNameGrey.getString(dialogContext),
+      Colors.grey[700]!.value: AppLocale.colorNameDarkGrey.getString(dialogContext), // New
+      Colors.lightBlue[200]!.value: AppLocale.colorNameLightBlue.getString(dialogContext), // New
+    };
+     final List<Color> predefinedColorsList = [
+      Colors.red, Colors.green, Colors.blue, Colors.yellow, Colors.purple, Colors.orange,
+      Colors.pink, Colors.brown, Colors.teal, Colors.cyan, Colors.white, Colors.grey,
+      Colors.grey[700]!, Colors.lightBlue[200]!, // New
+    ];
+
+
+    int? selectedColorValue = await showDialog<int>(
+      context: dialogContext,
+      builder: (BuildContext colorDialogBuildContext) {
+        // final cdAppLocale = AppLocale.of(colorDialogBuildContext); // Capture AppLocale for this dialog's context // Removed
+        return AlertDialog(
+          title: Text(AppLocale.selectColorDialogTitle.getString(colorDialogBuildContext)),
+          content: SingleChildScrollView(
+            child: Wrap(
+              spacing: 8.0,
+              runSpacing: 8.0,
+              children: predefinedColorsList.map((Color color) {
+                final String tooltipText = colorTooltips[color.value] ?? color.toString();
+
+                return GestureDetector(
+                  onTap: () {
+                    Navigator.of(colorDialogBuildContext).pop(color.value);
+                  },
+                  child: Tooltip(
+                    message: tooltipText,
+                    child: CircleAvatar(
+                      backgroundColor: color,
+                      radius: 20,
+                      child: currentCategoryInDialog.color == color.value
+                             ? Icon(Icons.check, color: color.computeLuminance() > 0.5 ? Colors.black : Colors.white)
+                             : null,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              child: Text(AppLocale.cancelButtonText.getString(colorDialogBuildContext)),
+              onPressed: () {
+                Navigator.of(colorDialogBuildContext).pop(null);
+              },
+            ),
+          ],
+        );
+      },
+    );
+    return selectedColorValue;
+  }
+
+  String _loadRandomMotivational() {
+    return MotivationalCenter.getRandom(context);
   }
 }
 
 // Define a constant for the "Add New Category" option to avoid magic strings
 const String kAddNewCategoryOption = 'add_new_category_option_val'; // Made it more unique
-

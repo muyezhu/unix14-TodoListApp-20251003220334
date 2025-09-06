@@ -62,6 +62,9 @@ dev_dependencies:
   google_sign_in: ^6.2.1
   file_picker: ^8.0.7 # Updated version
 
+  # 3P Cups libs
+  loggerx2: ^1.0.1
+
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
@@ -89,6 +92,7 @@ flutter:
   assets:
     - assets/config/encryption_config.json
     - assets/icons/Icon-192.png
+    - assets/fonts/
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/assets-and-images/#resolution-aware.

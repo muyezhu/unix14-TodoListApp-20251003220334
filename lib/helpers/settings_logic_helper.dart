@@ -12,6 +12,7 @@ import 'package:flutter_example/common/globals.dart';
 import 'package:flutter_example/mixin/app_locale.dart';
 import 'package:flutter_example/models/user.dart';
 import 'package:flutter_example/models/todo_list_item.dart';
+import 'package:flutter_example/models/todo_category.dart'; // Added import
 import 'package:flutter_example/repo/firebase_realtime_database_repository.dart';
 import 'package:flutter_example/repo/firebase_repo_interactor.dart';
 import 'package:flutter_localization/flutter_localization.dart';
@@ -27,12 +28,14 @@ class SettingsLogicHelper {
       try {
         String todoListItemsJsonString = await EncryptedSharedPreferencesHelper.getString(kAllListSavedPrefs) ?? "[]";
         List<dynamic> todoListItems = jsonDecode(todoListItemsJsonString);
-        List<String> categories = await EncryptedSharedPreferencesHelper.loadCategories();
+        // Load categories as TodoCategory objects
+        List<TodoCategory> categories = await EncryptedSharedPreferencesHelper.loadCategories();
 
         Map<String, dynamic> anonymousData = {
           "isAnonymous": true,
           "todoListItems": todoListItems,
-          "categories": categories
+          // Serialize TodoCategory objects to JSON maps
+          "categories": categories.map((TodoCategory c) => c.toJson()).toList()
         };
         final jsonString = jsonEncode(anonymousData);
         final String fileName = "local_user_data.json";
@@ -109,10 +112,17 @@ class SettingsLogicHelper {
 
                   if (confirmAnon == true) {
                     List<dynamic> todoListItemsRaw = jsonData['todoListItems'] as List<dynamic>;
-                    List<String> categories = List<String>.from(jsonData['categories'] as List<dynamic>);
+                    // Deserialize categories from JSON maps to TodoCategory objects
+                    List<TodoCategory> categoriesToImport = [];
+                    if (jsonData['categories'] != null && jsonData['categories'] is List) {
+                      List<dynamic> catsFromJson = jsonData['categories'] as List<dynamic>;
+                      categoriesToImport = catsFromJson
+                          .map((catData) => TodoCategory.fromJson(catData as Map<String, dynamic>))
+                          .toList();
+                    }
 
                     await EncryptedSharedPreferencesHelper.setString(kAllListSavedPrefs, jsonEncode(todoListItemsRaw));
-                    await EncryptedSharedPreferencesHelper.saveCategories(categories);
+                    await EncryptedSharedPreferencesHelper.saveCategories(categoriesToImport);
 
                     currentUser = null; // Ensure global currentUser reflects anonymous state
                     myCurrentUser = null; // Ensure global myCurrentUser reflects no specific user data / guest
@@ -215,6 +225,8 @@ class SettingsLogicHelper {
         AppLocale.settingsAnonDeleteDialogMessage.getString(context),
         () => Navigator.of(context).pop(true),
         () => Navigator.of(context).pop(false),
+        okBtnTxt: AppLocale.deleteAll.getString(context),
+        okColor: Colors.red,
       );
 
       if (confirmAnon == true) {
@@ -231,8 +243,6 @@ class SettingsLogicHelper {
            print("Error clearing local data for anonymous user: $e");
            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocale.settingsAnonDeleteError.getString(context))));
         }
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocale.settingsImportCancelled.getString(context))));
       }
       return;
     }
@@ -250,8 +260,6 @@ class SettingsLogicHelper {
     );
 
     if (confirmAuth != true) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(AppLocale.settingsImportCancelled.getString(context))));
         return;
     }
 

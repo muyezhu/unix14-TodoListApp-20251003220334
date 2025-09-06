@@ -27,6 +27,7 @@ class TodoListItem {
       'dateTime': dateTime.toIso8601String(),
       'isArchived': isArchived,
       'category': category,
+      // todo add encryption to category string
     };
   }
 
@@ -48,7 +49,7 @@ class TodoListItem {
       ..isChecked = json['isChecked'] as bool? ?? false
       ..dateTime = DateTime.parse(json['dateTime'] as String? ?? '')
       ..isArchived = json['isArchived'] as bool? ?? false
-      ..category = json['category'] as String?;
+      ..category = json['category'] as String?; // todo add encryption to category string
   }
 
 }
