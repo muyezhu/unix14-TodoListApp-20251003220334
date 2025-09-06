@@ -87,6 +87,7 @@ mixin AppLocale {
   static const String timeMinutesAgo = 'timeMinutesAgo';
   static const String timeYesterday = 'timeYesterday';
   static const String time2DaysAgo = 'time2DaysAgo';
+  static const String timeAboutAWeekAgo = 'timeAboutAWeekAgo';
   static const String title = 'title';
   static const String todoExample1 = "todoExample1";
   static const String todoExample2 = "todoExample2";
@@ -276,6 +277,7 @@ mixin AppLocale {
     AppLocale.timeMinutesAgo: '{minutes} minutes ago',
     AppLocale.timeYesterday: 'yesterday',
     AppLocale.time2DaysAgo: '2 days ago',
+    AppLocale.timeAboutAWeekAgo: 'about a week ago',   // Placeholder for a week ago
 
     // Settings Screen - Import/Export & Delete Account
     AppLocale.settingsExportDataTitle: "Export Data",
@@ -429,6 +431,7 @@ mixin AppLocale {
     AppLocale.timeYesterday: 'אתמול',      // Placeholder
     AppLocale.time2DaysAgo: 'שלשום',
     AppLocale.timeDaysAgo: 'לפני {days} ימים',     // Placeholder
+    AppLocale.timeAboutAWeekAgo: 'לפני שבוע',   // Placeholder for a week ago
 
     // Settings Screen - Import/Export & Delete Account
     AppLocale.settingsExportDataTitle: "ייצוא נתונים",

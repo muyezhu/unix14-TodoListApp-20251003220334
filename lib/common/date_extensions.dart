@@ -49,6 +49,8 @@ String formatTimeDifference(DateTime dateTime, BuildContext context) {
     } else if (difference.inDays < 7) { // 3 to 6 days
         final days = difference.inDays;
         return AppLocale.timeDaysAgo.getString(context).replaceAll('{days}', days.toString());
+    } else if(difference.inDays > 6 || difference.inDays < 13) {
+        return AppLocale.timeAboutAWeekAgo.getString(context);
     } else {
         // This case should ideally not be reached if getFormattedDate calls this only for difference < 7 days.
         // Fallback to a standard format if it is somehow reached.

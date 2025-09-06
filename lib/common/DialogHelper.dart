@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_example/helpers/motivational_center.dart';
 import 'package:flutter_localization/flutter_localization.dart';
 import 'package:flutter_example/mixin/app_locale.dart';
 
@@ -39,6 +40,68 @@ class DialogHelper {
       builder: (BuildContext dialogContext) { // Use dialogContext for builder
         return alert;
       },
+    );
+  }
+
+  static Future<bool?> showRandomTaskDialog(
+      BuildContext context, {
+        required String taskTitle,
+        required String categoryName,
+        VoidCallback? onOkButton,
+        VoidCallback? onCancelButton,
+      }) async {
+    // Generate the motivational quote here (adapt as needed for your app)
+    final String motivationalQuote = MotivationalCenter.getRandom(context);
+
+    AlertDialog alert = AlertDialog(
+      title: Text(AppLocale.randomTaskDialogTitle.getString(context)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            taskTitle,
+            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+          ),
+          SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(Icons.label, size: 18, color: Theme.of(context).colorScheme.primary),
+              SizedBox(width: 4),
+              Text(
+                categoryName,
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.primary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 16),
+          Text(
+            "\"$motivationalQuote\"",
+            style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey[700]),
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        if (onCancelButton != null)
+          TextButton(
+            child: Text(AppLocale.cancelButtonText.getString(context)),
+            onPressed: onCancelButton,
+          ),
+        if (onOkButton != null)
+          TextButton(
+            child: Text(AppLocale.okButtonText.getString(context)),
+            onPressed: onOkButton,
+          ),
+      ],
+    );
+
+    return await showDialog<bool>(
+      context: context,
+      barrierDismissible: onCancelButton == null,
+      builder: (BuildContext dialogContext) => alert,
     );
   }
 }

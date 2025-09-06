@@ -14,6 +14,7 @@ import 'package:flutter_example/common/globals.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_example/common/home_widget_helper.dart';
 import 'package:flutter_example/common/stub_data.dart';
+import 'package:flutter_example/helpers/motivational_center.dart';
 import 'package:flutter_example/mixin/app_locale.dart';
 import 'package:flutter_example/mixin/pwa_installer_mixin.dart';
 import 'package:flutter_example/models/todo_list_item.dart';
@@ -499,16 +500,6 @@ class _HomePageState extends State<HomePage>
 
   @override
   Widget build(BuildContext context) {
-    final List<String> motivationalKeys = [
-      AppLocale.motivationalSentence1,
-      AppLocale.motivationalSentence2,
-      AppLocale.motivationalSentence3,
-      AppLocale.motivationalSentence4,
-      AppLocale.motivationalSentence5,
-    ];
-    final randomKey = motivationalKeys[Random().nextInt(
-        motivationalKeys.length)];
-
     return Scaffold(
       appBar: AppBar(
         centerTitle: true,
@@ -643,7 +634,7 @@ class _HomePageState extends State<HomePage>
                                   child: Padding(
                                     padding: const EdgeInsets.all(16.0),
                                     child: Text(
-                                      randomKey.getString(context),
+                                      MotivationalCenter.getRandom(context),
                                       textAlign: TextAlign.center,
                                       style: const TextStyle(fontSize: 18,
                                           color: Colors.grey,
@@ -782,26 +773,17 @@ class _HomePageState extends State<HomePage>
                                   }
                                   return getListTile(item);
                                 },
-                              );
+                              ));
                             }
                           } else { // Not searching: Normal category view logic
                             if (currentCategoryNameForTab ==
                                 AppLocale.all.getString(context) &&
                                 itemsToDisplayOrSearchIn.isEmpty) {
-                              final List<String> motivationalKeys = [
-                                AppLocale.motivationalSentence1,
-                                AppLocale.motivationalSentence2,
-                                AppLocale.motivationalSentence3,
-                                AppLocale.motivationalSentence4,
-                                AppLocale.motivationalSentence5,
-                              ];
-                              final randomKey = motivationalKeys[Random()
-                                  .nextInt(motivationalKeys.length)];
                               listContent = Center(
                                 child: Padding(
                                   padding: const EdgeInsets.all(16.0),
                                   child: Text(
-                                    randomKey.getString(context),
+                                    MotivationalCenter.getRandom(context),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(fontSize: 18,
                                         color: Colors.grey,
@@ -856,7 +838,7 @@ class _HomePageState extends State<HomePage>
                                 child: Padding(
                                   padding: const EdgeInsets.all(16.0),
                                   child: Text(
-                                    randomKey.getString(context),
+                                    MotivationalCenter.getRandom(context),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(fontSize: 18,
                                         color: Colors.grey,
@@ -1101,6 +1083,7 @@ class _HomePageState extends State<HomePage>
                           );
                         },
                       ),
+                    ),
                     ),
                     Text(AppLocale.archivedTodosSubtitle.getString(context)),
                   ],
@@ -1400,18 +1383,20 @@ class _HomePageState extends State<HomePage>
       currentCategoryName = _categories[_tabController!.index];
     }
 
-    List<TodoListItem> availableTasks;
+    List<TodoListItem> possibleTasks = items
+        .where((item) => !item.isArchived && !item.isChecked)
+        .toList(); // unarchived or checked
+    List<TodoListItem> availableTasks = [];
     if (currentCategoryName == AppLocale.all.getString(context)) {
-      availableTasks = items
-          .where((item) => !item.isArchived && !item.isChecked)
-          .toList();
+      availableTasks.addAll(possibleTasks);
     } else {
-      availableTasks = items
-          .where((item) =>
-              item.category == currentCategoryName &&
-              !item.isArchived &&
-              !item.isChecked)
+      availableTasks = possibleTasks
+          .where((item) => item.category == currentCategoryName)
           .toList();
+
+      if(availableTasks.isEmpty) {
+        availableTasks.addAll(possibleTasks);
+      }
     }
 
     if (availableTasks.isEmpty) {
@@ -1427,14 +1412,13 @@ class _HomePageState extends State<HomePage>
     } else {
       final randomIndex = Random().nextInt(availableTasks.length);
       final randomTask = availableTasks[randomIndex];
-      DialogHelper.showAlertDialog(
+      DialogHelper.showRandomTaskDialog(
         context,
-        AppLocale.randomTaskDialogTitle.getString(context),
-        randomTask.text,
-        () {
+        onOkButton: () {
           Navigator.of(context).pop(); // dismiss dialog
         },
-        null,
+        taskTitle: randomTask.text,
+        categoryName: randomTask.category ?? currentCategoryName,
       );
     }
   }
@@ -1858,18 +1842,50 @@ class _HomePageState extends State<HomePage>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('${AppLocale.createdOn.getString(context).replaceAll('{date}', created.split('T').first)}'),
+              Text(AppLocale.createdOn.getString(context).replaceAll('{date}', created.split('T').first)),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(child: Text(kShareBaseUrl + slug)),
-                  IconButton(
-                    icon: const Icon(Icons.copy),
-                    tooltip: AppLocale.copyLink.getString(context),
-                    onPressed: () => context.copyToClipboard(kShareBaseUrl + slug),
+
+              ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  foregroundColor: Colors.black, backgroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(
+                      horizontal: 40, vertical: 28),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.0),
                   ),
-                ],
+                ),
+                onPressed: () async {
+                  context.copyToClipboard(kShareBaseUrl + slug);
+                },
+                child: Row(
+                  children: [
+                    Expanded(child: Text(kShareBaseUrl + slug)),
+                    IconButton(
+                      icon: const Icon(Icons.copy),
+                      tooltip: AppLocale.copyLink.getString(context),
+                      onPressed: () => context.copyToClipboard(kShareBaseUrl + slug),
+                    ),
+                  ],
+                ),
               ),
+
+              // Container(
+              //   decoration: const BoxDecoration(
+              //     gradient: LinearGradient(
+              //       colors: [Colors.white60, Colors.white30],
+              //     ),
+              //   ),
+              //   child: Row(
+              //     children: [
+              //       Expanded(child: Text(kShareBaseUrl + slug)),
+              //       IconButton(
+              //         icon: const Icon(Icons.copy),
+              //         tooltip: AppLocale.copyLink.getString(context),
+              //         onPressed: () => context.copyToClipboard(kShareBaseUrl + slug),
+              //       ),
+              //     ],
+              //   ),
+              // ),
               const SizedBox(height: 8),
               if (members.isNotEmpty)
                 Text(AppLocale.sharedWith.getString(context)),
@@ -1949,6 +1965,7 @@ class _HomePageState extends State<HomePage>
                       ],
                     ),
                 ),
+                )
             ],
           ),
           actions: [
