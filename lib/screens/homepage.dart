@@ -848,7 +848,7 @@ class _HomePageState extends State<HomePage>
                               ); // Empty list view for non-"All" categories that are empty
                             }
                           }
-                          return listContent;
+                          return Scrollbar(child: listContent);
                         }
                       },
                     );

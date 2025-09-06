@@ -1,11 +1,11 @@
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_example/common/globals.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter_example/models/todo_list_item.dart';
-import 'package:flutter_example/repo/firebase_realtime_database_repository.dart';
 import 'package:flutter_example/models/user.dart' as MyUser;
+import 'package:flutter_example/repo/firebase_realtime_database_repository.dart';
 
 import 'firebase_storage_repository.dart';
 

@@ -62,6 +62,7 @@ class _RoundedTextInputFieldState extends State<RoundedTextInputField> {
             }
           },
           decoration: kFieldDecoration.copyWith(
+            contentPadding: EdgeInsets.symmetric(vertical: 20.0, horizontal: 12.0),
             hintText: widget.hintText,
           ),
         ),
