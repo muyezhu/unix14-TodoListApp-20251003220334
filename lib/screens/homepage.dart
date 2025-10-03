@@ -296,10 +296,16 @@ class _HomePageState extends State<HomePage>
                           MaterialPageRoute(
                               builder: (context) => const OnboardingScreen()));
                     } else if (value == kSettingsMenuButtonName) {
-                      Navigator.push(
+                      final result = await Navigator.push(
                           context,
                           MaterialPageRoute(
                               builder: (context) => const SettingsScreen()));
+                      if (result == true) {
+                        setState(() {
+                          items.clear();
+                          _loadingData = Future.value([]);
+                        });
+                      }
                     } else if (value == kRandomTaskMenuButtonName) {
                       _showRandomTask();
                     } else if (value == kRenameCategoryMenuButtonName) {

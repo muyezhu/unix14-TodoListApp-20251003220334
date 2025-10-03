@@ -179,8 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   void deleteAll() async {
     DialogHelper.showAlertDialog(context, AppLocale.areUsure.getString(context),
-        AppLocale.deleteAllSubtext.getString(context),
-        () async {
+        AppLocale.deleteAllSubtext.getString(context), () async {
       await EncryptedSharedPreferencesHelper.setString(kAllListSavedPrefs, "");
       print("Delete all list from settings");
 
@@ -195,8 +194,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (didSuccess == true) {
           print("success save to DB");
         }
-        Navigator.of(context).pop(); // dismiss dialog
       }
+      Navigator.of(context).pop(); // dismiss dialog
+      Navigator.of(context).pop(true); // pop settings screen with result
     }, () {
       // Cancel
       Navigator.of(context).pop(); // dismiss dialog
