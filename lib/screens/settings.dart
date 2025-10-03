@@ -195,7 +195,13 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (didSuccess == true) {
           print("success save to DB");
         }
-        Navigator.of(context).pop(); // dismiss dialog
+      } else {
+        myCurrentUser?.todoListItems = [];
+      }
+
+      Navigator.of(context).pop(); // dismiss dialog
+      if (mounted) {
+        Navigator.of(context).pop(true); // notify caller that data was cleared
       }
     }, () {
       // Cancel

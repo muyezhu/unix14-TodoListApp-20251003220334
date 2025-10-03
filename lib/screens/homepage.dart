@@ -284,7 +284,7 @@ class _HomePageState extends State<HomePage>
               ),
         actions: [
                 PopupMenuButton<String>(
-                  onSelected: (value) {
+                  onSelected: (value) async {
                     if (value == kInstallMenuButtonName) {
                       showInstallPrompt();
                       context.showSnackBar(AppLocale.appIsInstalled.getString(context));
@@ -296,10 +296,19 @@ class _HomePageState extends State<HomePage>
                           MaterialPageRoute(
                               builder: (context) => const OnboardingScreen()));
                     } else if (value == kSettingsMenuButtonName) {
-                      Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                              builder: (context) => const SettingsScreen()));
+                      final didClearTodos = await Navigator.push<bool>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) => const SettingsScreen(),
+                        ),
+                      );
+                      if (didClearTodos == true && mounted) {
+                        setState(() {
+                          enteredAtLeast1Todo = false;
+                          items.clear();
+                          _loadingData = loadList();
+                        });
+                      }
                     } else if (value == kRandomTaskMenuButtonName) {
                       _showRandomTask();
                     } else if (value == kRenameCategoryMenuButtonName) {
