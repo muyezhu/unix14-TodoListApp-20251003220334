@@ -195,8 +195,13 @@ class _SettingsScreenState extends State<SettingsScreen>
         if (didSuccess == true) {
           print("success save to DB");
         }
-        Navigator.of(context).pop(); // dismiss dialog
       }
+      
+      // Always dismiss dialog and navigate back to refresh HomePage
+      Navigator.of(context).pop(); // dismiss dialog
+      Navigator.of(context).pop(); // go back to HomePage
+      Navigator.pushReplacement(context, 
+          MaterialPageRoute(builder: (context) => const HomePage()));
     }, () {
       // Cancel
       Navigator.of(context).pop(); // dismiss dialog
